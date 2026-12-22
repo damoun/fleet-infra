@@ -63,6 +63,15 @@ configMapGenerator:
       - profile.env=profiles/profile.env
       - vve.env=profiles/vve.env
       - family.env=profiles/family.env
+  - name: hermes-scripts
+    files:
+      - scripts/jobkit.py
+      - scripts/finance_monthly.py
+      - scripts/growth_weekly.py
+      - scripts/engineering_hourly.py
+      - scripts/usage_weekly.py
+      - scripts/btw_quarterly.py
+      - scripts/btw_remind.py
   - name: egress-proxy
     files:
       - proxy.yaml=egress-proxy.yaml
