@@ -140,6 +140,12 @@ class EngineeringTest(ScriptTest):
         self.job_status("engineering_hourly.py", "ok")
         self.assertIn("GONE PR waiting: acme/site#1", self.check())
 
+    def test_a_cancelled_or_skipped_run_does_not_hide_a_failure(self):
+        for conclusion in ("cancelled", "skipped"):
+            self.runs = [run(1, "failure"), run(2, conclusion)]
+            (self.home / "script-state" / "engineering.json").unlink(missing_ok=True)
+            self.assertIn("NEW CI failed", self.check())
+
     def test_an_api_error_fails_and_keeps_the_state(self):
         self.check()
         good = self.routes["/search/issues"]
