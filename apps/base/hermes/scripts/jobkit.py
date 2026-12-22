@@ -97,6 +97,20 @@ def load_state(name):
     return json.loads(path.read_text()) if path.exists() else None
 
 
+def baseline(name, script):
+    """The state to compare against. After a failed run that is the one before
+    the last, so a report that never arrived is made again."""
+    state = load_state(name)
+    if state and previous_run_failed(script):
+        state = state["before"]
+        # Saved first: if this run fails too, the next one must not see "ok"
+        # and take the lost report as delivered.
+        save_state(name, state and {**state, "before": state})
+    if state:
+        state.pop("before", None)
+    return state
+
+
 def save_state(name, data):
     path = HOME / "script-state" / f"{name}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
