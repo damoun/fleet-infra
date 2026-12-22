@@ -145,7 +145,7 @@ spec:
             - name: CLAUDE_CODE_OAUTH_TOKEN
               value: sk-ant-oat01-proxy-claude
             - name: CAMOFOX_URL
-              value: http://camofox.hermes.svc.cluster.local:9377
+              value: https://camofox.hermes.svc.cluster.local:9443
             - name: SEARXNG_URL
               value: http://searxng.searxng.svc.cluster.local:8080
             - name: HERMEX_PUSH_RELAY_URL
@@ -214,7 +214,7 @@ spec:
             - name: CLAUDE_CODE_OAUTH_TOKEN
               value: sk-ant-oat01-proxy-claude
             - name: CAMOFOX_URL
-              value: http://camofox.hermes.svc.cluster.local:9377
+              value: https://camofox.hermes.svc.cluster.local:9443
             - name: SEARXNG_URL
               value: http://searxng.searxng.svc.cluster.local:8080
             - name: HERMEX_PUSH_RELAY_URL
@@ -318,7 +318,7 @@ spec:
             app.kubernetes.io/name: camofox
       toPorts:
         - ports:
-            - port: "9377"
+            - port: "9443"
               protocol: TCP
     - toEndpoints:
         - matchLabels:

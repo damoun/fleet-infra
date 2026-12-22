@@ -1,4 +1,31 @@
 ---
+# Hermes only sends vault passwords to camofox over HTTPS, under a CA it
+# already trusts: the egress proxy's.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: camofox
+spec:
+  ca:
+    secretName: egress-proxy-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: camofox-tls
+spec:
+  secretName: camofox-tls
+  dnsNames:
+    - camofox.hermes.svc.cluster.local
+  usages:
+    - server auth
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    name: camofox
+    kind: Issuer
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -63,6 +90,37 @@ spec:
               mountPath: /tmp
             - name: shm
               mountPath: /dev/shm
+        - name: tls
+          image: docker.io/nginxinc/nginx-unprivileged:1.31-alpine-slim@sha256:a8cb0f33d51fa107c96fd2bd3a71aaf564ec131e9d2bdf8700944f0ed8b170d7
+          ports:
+            - name: https
+              containerPort: 9443
+          readinessProbe:
+            tcpSocket:
+              port: https
+          securityContext:
+            runAsUser: 101
+            runAsGroup: 101
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: tls-config
+              mountPath: /etc/nginx/conf.d
+              readOnly: true
+            - name: tls-cert
+              mountPath: /etc/nginx/tls
+              readOnly: true
+            - name: tls-tmp
+              mountPath: /tmp
       volumes:
         - name: tmp
           emptyDir:
@@ -71,6 +129,16 @@ spec:
           emptyDir:
             medium: Memory
             sizeLimit: 256Mi
+        - name: tls-config
+          configMap:
+            name: camofox-tls
+        - name: tls-cert
+          secret:
+            secretName: camofox-tls
+            defaultMode: 0440
+        - name: tls-tmp
+          emptyDir:
+            sizeLimit: 64Mi
 ---
 apiVersion: v1
 kind: Service
@@ -80,11 +148,11 @@ spec:
   selector:
     app.kubernetes.io/name: camofox
   ports:
-    - name: http
-      port: 9377
-      targetPort: http
+    - name: https
+      port: 9443
+      targetPort: https
 ---
-# Holds no secrets: public internet only, never the LAN, cluster or NetBird.
+# Public internet only, never the LAN, cluster or NetBird.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -116,7 +184,7 @@ spec:
             app.kubernetes.io/name: hermes
       toPorts:
         - ports:
-            - port: "9377"
+            - port: "9443"
               protocol: TCP
   egress:
     - toEntities:
