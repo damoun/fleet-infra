@@ -442,10 +442,31 @@
       "automerge": true
     },
     {
-      "description": "Renovate bumps the version but not the ADD checksum next to it.",
+      "description": "These tags carry a v that the Dockerfile ARG leaves out.",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchDepNames": [
+        "cli/cli",
+        "opentofu/opentofu"
+      ],
+      "extractVersion": "^v(?<version>.+)$"
+    },
+    {
+      "description": ".tool-versions and the sandbox image move together.",
+      "groupName": "opentofu",
+      "matchPackageNames": [
+        "opentofu/opentofu"
+      ]
+    },
+    {
+      "description": "Renovate bumps the version but not the checksum pinned for it.",
       "matchDepNames": [
         "christiaangoossens/hass-oidc-auth",
-        "@anthropic-ai/claude-code"
+        "@anthropic-ai/claude-code",
+        "cli/cli",
+        "getsops/sops",
+        "opentofu/opentofu"
       ],
       "automerge": false
     },
