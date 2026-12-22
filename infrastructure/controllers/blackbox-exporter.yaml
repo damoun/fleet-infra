@@ -46,6 +46,7 @@ spec:
           - page.core.ams.damoun.casa
           - pics.core.ams.damoun.casa
           - sure.core.ams.damoun.casa
+          - talk.core.ams.damoun.casa
     config:
       modules:
         # No redirects: OIDC logins answer 302 or 401, which still proves the

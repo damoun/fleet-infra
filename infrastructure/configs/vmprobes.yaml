@@ -27,6 +27,7 @@ spec:
         - https://page.core.ams.damoun.casa/
         - https://pics.core.ams.damoun.casa/
         - https://sure.core.ams.damoun.casa/
+        - https://talk.core.ams.damoun.casa/health
 ---
 apiVersion: operator.victoriametrics.com/v1beta1
 kind: VMRule
