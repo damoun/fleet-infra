@@ -148,7 +148,7 @@ class BtwTest(ScriptTest):
         out = self.report()
         self.assertIn("31 January 2027", out)
         self.assertEqual(self.row(out, "1a"), "| 1a | 110 | 23 |")  # 110.20, 23.14
-        self.assertEqual(self.row(out, "3b"), "| 3b | 50 |  |")
+        self.assertEqual(self.row(out, "3b"), "| 3b | 50 (provisional) |  |")
         self.assertEqual(self.row(out, "4b"), "| 4b | 300 | 63 |")
         self.assertEqual(self.row(out, "5b"), "| 5b |  | 66 |")  # 65.10 up
         self.assertEqual(self.row(out, "5a owed"), "| 5a owed | | 86 |")
@@ -289,6 +289,11 @@ class BtwTest(ScriptTest):
     def test_the_same_invoice_under_two_names_is_flagged(self):
         self.purchases(*self.quarter(), self.hetzner(10, supplier="Hetzner Online GmbH"))
         self.assertIn("same number, date and amount", self.report())
+
+    def test_3b_is_provisional_until_confirmed(self):
+        self.users["3"] = {"country": "Germany", "vat_id": "DE123456789"}
+        self.sale("121.00", "3")
+        self.assertEqual(self.row(self.report(), "3b"), "| 3b | 121 (provisional) |  |")
 
     def test_pages_and_repeats_are_counted_once(self):
         for _ in range(5):
