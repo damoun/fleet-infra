@@ -130,5 +130,5 @@ def save_state(name, data):
     path = HOME / "script-state" / f"{name}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as tmp:
-        json.dump(data, tmp, default=str)
+        json.dump(data, tmp)
     os.replace(tmp.name, path)
