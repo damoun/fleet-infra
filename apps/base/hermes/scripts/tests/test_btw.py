@@ -226,16 +226,21 @@ class BtwTest(ScriptTest):
         self.run_script("btw_quarterly.py", code=1)
 
     def test_missing_mollie_fee_invoices_are_called_out(self):
-        self.sale("121.00")
-        bill = self.hetzner(10, supplier="Mollie", number="M-9", supplier_country="NL",
-                            treatment="dutch_vat", net="10.00", vat="2.10")  # fmt: skip
-        self.purchases(bill)
         self.env["BTW_MONTHLY_SUPPLIERS"] = ","
+        self.sale("121.00", day="2026-10-05")
+        self.sale("121.00", day="2026-12-05")
+        bills = [
+            self.hetzner(month, supplier="Mollie", number=f"M-{month}", supplier_country="NL",
+                         treatment="dutch_vat", net="10.00", vat="2.10")
+            for month in (9, 10, 12)
+        ]  # fmt: skip
+        self.assertIn("file has 0 Mollie invoice(s)", self.report())  # no purchase file
+        self.purchases(*bills[:2])
+        self.assertIn("in 2 month(s), but the purchase file has 1 Mollie", self.report())
+        self.purchases(*bills[1:])
         out = self.report()
-        self.assertNotIn("no Mollie invoice of", out)
-        self.assertEqual(self.row(out, "5b"), "| 5b |  | 3 |")  # 2.10 up
-        self.purchases({**bill, "date": "2026-09-30"})
-        self.assertIn("no Mollie invoice of", self.report())
+        self.assertNotIn("Mollie invoice(s)", out)
+        self.assertEqual(self.row(out, "5b"), "| 5b |  | 5 |")  # 4.20 up
 
     def test_a_refund_of_an_uncounted_sale_is_not_taken_off(self):
         number = self.sale("121.00", status="cancelled")

@@ -31,7 +31,9 @@ class FinanceTest(ScriptTest):
         self.routes["/v2/payments"] = lambda q, b: pages[q.get("from")]
         refunds = [item(1, "4.00", status="refunded"), item(2, "9.00", status="failed")]
         self.routes["/v2/refunds"] = lambda q, b: mollie_page("refunds", refunds)
-        self.routes["/v2/chargebacks"] = lambda q, b: mollie_page("chargebacks", [item(1, "1.00")])
+        self.routes["/v2/chargebacks"] = lambda q, b: mollie_page(
+            "chargebacks", [item(1, "1.00"), {**item(2, "50.00"), "reversedAt": "2026-12-20T12:00:00+00:00"}]
+        )
         out = self.run_script("finance_monthly.py")
         self.assertIn("Mollie 2026-12 (EUR)", out)
         self.assertIn("| Payments | 2 | 30.00 |", out)
@@ -39,6 +41,17 @@ class FinanceTest(ScriptTest):
         self.assertIn("| Chargebacks | 1 | -1.00 |", out)
         self.assertIn("| Net | | 25.00 |", out)
         self.assertIn("PayPal payments are not in these figures", out)
+
+    def test_other_currencies_count_as_settled(self):
+        dollars = {**item(1, "11.00", stamp="paidAt"), "settlementAmount": eur("10.00")}
+        dollars["amount"] = {"currency": "USD", "value": "11.00"}
+        back = {**item(1, "11.00", status="refunded"), "settlementAmount": eur("-10.00")}
+        self.routes["/v2/payments"] = lambda q, b: mollie_page("payments", [dollars])
+        self.routes["/v2/refunds"] = lambda q, b: mollie_page("refunds", [back])
+        out = self.run_script("finance_monthly.py")
+        self.assertIn("Mollie 2026-12 (EUR)", out)
+        self.assertIn("| Payments | 1 | 10.00 |", out)
+        self.assertIn("| Refunds | 1 | -10.00 |", out)
 
     def test_a_month_without_payments(self):
         out = self.run_script("finance_monthly.py")

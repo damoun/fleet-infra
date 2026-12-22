@@ -465,7 +465,12 @@ def reconcile_mollie(result, invoices, quarter):
                 f"{jobkit.clean(chargeback['amount']['value'])} on "
                 f"invoice {invoice['id'] if invoice else 'unknown'}: not taken off."
             )
-    return bool(this_quarter), set(paid)
+    paid_months = {
+        local_date(p["paidAt"]).strftime("%Y-%m")
+        for p in payments.values()
+        if p["status"] == "paid" and in_quarter(p["paidAt"])
+    }
+    return paid_months, set(paid)
 
 
 def add_other_refunds(result, data, invoices, in_mollie, months):
@@ -749,15 +754,19 @@ def main():
         )
     totals = apply_eu_threshold(invoices)
     add_sales(result, invoices, months)
-    had_payments, in_mollie = reconcile_mollie(result, invoices, quarter)
-    if had_payments and not any(
-        "mollie" in str(entry.get("supplier")).casefold()
-        and str(entry.get("date"))[:7] in months
+    paid_months, in_mollie = reconcile_mollie(result, invoices, quarter)
+    # Counted, not matched by month: Mollie may date an invoice in the next one.
+    billed = {
+        str(entry.get("number"))
         for entry in (purchases or {}).get("invoices", [])
-    ):
+        if "mollie" in str(entry.get("supplier")).casefold()
+        and str(entry.get("date"))[:7] in months
+    }
+    if len(billed) < len(paid_months):
         result.decide.append(
-            "Mollie took payments, but the purchase file has no Mollie invoice of "
-            "this quarter. Without it, the BTW on Mollie's fees is not in 5b."
+            f"Mollie took payments in {len(paid_months)} month(s), but the purchase "
+            f"file has {len(billed)} Mollie invoice(s) of this quarter. The BTW on "
+            "Mollie's fees is only in 5b for the invoices in the file."
         )
     if purchases is not None:
         add_other_refunds(result, purchases, invoices, in_mollie, months)
