@@ -79,6 +79,12 @@ spec:
                   printf 'CAMOFOX_API_KEY=%s\n' "$CAMOFOX_ACCESS_KEY" >> "$home/.env"
                 fi
               done
+              # Cron only runs scripts from the profile's own home, and refuses
+              # links that lead out of it.
+              for home in /vol/hermes /vol/hermes/profiles/*; do
+                mkdir -p "$home/scripts"
+                cp /etc/hermes-scripts/*.py "$home/scripts/"
+              done
               cd /vol/hermes
               rm -rf plugins/hermex-push
               cp -r /opt/hermex-push plugins/hermex-push
@@ -109,6 +115,9 @@ spec:
               mountPath: /vol
             - name: config
               mountPath: /etc/hermes-config
+              readOnly: true
+            - name: scripts
+              mountPath: /etc/hermes-scripts
               readOnly: true
             - name: ssh
               mountPath: /etc/hermes-ssh
@@ -296,6 +305,9 @@ spec:
         - name: config
           configMap:
             name: hermes-config
+        - name: scripts
+          configMap:
+            name: hermes-scripts
         - name: ssh
           secret:
             secretName: hermes-gateway-ssh
