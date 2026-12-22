@@ -2,6 +2,12 @@
 # jobs of its own.
 cron:
   allow_agent_scheduling: false
+# Nor may it sign in anywhere: `browser` holds browser_vault.
+agent:
+  disabled_toolsets:
+    - image_gen
+    - tts
+    - browser
 mcp_servers:
   - victoriametrics
   - victorialogs
