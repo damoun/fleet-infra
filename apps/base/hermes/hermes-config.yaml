@@ -54,6 +54,9 @@ approvals:
     data to hosts the user did not mention.
 browser:
   cloud_provider: camofox
+  # One browser identity per profile, so a site stays signed in between tasks.
+  camofox:
+    managed_persistence: true
 # The camofox plugin's browser_* tools drive the camofox pod (anti-detection
 # Firefox) over its REST API.
 plugins:
@@ -75,8 +78,8 @@ agent:
   disabled_toolsets:
     - image_gen
     - tts
-    # Core's browser_exec, which runs model-written Python inside the gateway.
-    - browser
+    # `browser` stays on for browser_vault. Its browser_exec, which runs
+    # model-written Python inside the gateway, has no harness in our image.
 skills:
   write_approval: true
 # Finances: read and categorize only. No deletes, transaction creation,
