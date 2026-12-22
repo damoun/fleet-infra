@@ -98,7 +98,11 @@ spec:
               exec /usr/local/bin/entrypoint.sh
           env:
             - name: SSH_SETENV
-              value: REX_RUNTIME_DIR HTTPS_PROXY HTTP_PROXY NO_PROXY SSL_CERT_FILE CURL_CA_BUNDLE REQUESTS_CA_BUNDLE NODE_EXTRA_CA_CERTS GIT_SSL_CAINFO CLAUDE_CODE_OAUTH_TOKEN GH_TOKEN
+              value: CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC REX_RUNTIME_DIR HTTPS_PROXY HTTP_PROXY NO_PROXY SSL_CERT_FILE CURL_CA_BUNDLE REQUESTS_CA_BUNDLE NODE_EXTRA_CA_CERTS GIT_SSL_CAINFO CLAUDE_CODE_OAUTH_TOKEN GH_TOKEN
+            # Claude Code makes some calls without its token. The proxy refuses
+            # them, which fires EgressSecretBypass.
+            - name: CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC
+              value: "1"
             # Holds server.sock, which authorized_keys names.
             - name: REX_RUNTIME_DIR
               value: /home/agent/.local/state/rex/run
