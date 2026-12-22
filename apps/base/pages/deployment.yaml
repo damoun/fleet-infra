@@ -11,8 +11,9 @@ spec:
     requests:
       storage: 1Gi
 ---
-# The volume has three parts: notes (the writer's), out (published copies) and
-# state (name-to-token map). The writer mounts only notes.
+# The volume has four parts: notes (the writer's), home (a second writer's, never
+# published), out (published copies) and state (name-to-token map). Each writer
+# mounts only its own part.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -47,6 +48,7 @@ spec:
             - -p
             - /vol/notes/priv
             - /vol/notes/pub
+            - /vol/home
             - /vol/out
             - /vol/state
           securityContext: &securityContext
@@ -63,7 +65,7 @@ spec:
               mountPath: /vol
       containers:
         - name: mcp
-          image: ghcr.io/damoun/notes-mcp:main@sha256:25ff6c5c38875517e32944acf6da0a82f0c31d96d2f6798ac25798586952cede
+          image: &mcp ghcr.io/damoun/notes-mcp:main@sha256:25ff6c5c38875517e32944acf6da0a82f0c31d96d2f6798ac25798586952cede
           ports:
             - name: mcp
               containerPort: 8000
@@ -72,7 +74,7 @@ spec:
               path: /healthz
               port: mcp
           securityContext: *securityContext
-          resources:
+          resources: &mcpResources
             requests:
               cpu: 10m
               memory: 64Mi
@@ -84,6 +86,27 @@ spec:
               mountPath: /notes
               subPath: notes
             - name: mcp-tmp
+              mountPath: /tmp
+        # Same server on another port, for the bots that handle personal data.
+        - name: mcp-home
+          image: *mcp
+          args:
+            - --port
+            - "8001"
+          ports:
+            - name: mcp-home
+              containerPort: 8001
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: mcp-home
+          securityContext: *securityContext
+          resources: *mcpResources
+          volumeMounts:
+            - name: data
+              mountPath: /notes
+              subPath: home
+            - name: mcp-home-tmp
               mountPath: /tmp
         - name: nginx
           image: *nginx
@@ -110,6 +133,10 @@ spec:
             - name: data
               mountPath: /notes
               subPath: notes
+              readOnly: true
+            - name: data
+              mountPath: /private/home
+              subPath: home
               readOnly: true
             - name: data
               mountPath: /out
@@ -157,6 +184,9 @@ spec:
         - name: mcp-tmp
           emptyDir:
             sizeLimit: 64Mi
+        - name: mcp-home-tmp
+          emptyDir:
+            sizeLimit: 64Mi
         - name: nginx-tmp
           emptyDir:
             sizeLimit: 16Mi
@@ -172,6 +202,9 @@ spec:
     - name: mcp
       port: 8000
       targetPort: mcp
+    - name: mcp-home
+      port: 8001
+      targetPort: mcp-home
     - name: http
       port: 8080
       targetPort: http

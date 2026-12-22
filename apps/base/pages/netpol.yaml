@@ -32,6 +32,8 @@ spec:
         - ports:
             - port: "8000"
               protocol: TCP
+            - port: "8001"
+              protocol: TCP
   # Deny also overrides the cluster baseline's DNS and kube-apiserver allows.
   egressDeny:
     - toEntities:
