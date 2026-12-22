@@ -26,13 +26,11 @@ class Handler(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(length)) if length else None
         query = {key: values[0] for key, values in parse_qs(url.query).items()}
         self.server.requests.append((self.command, url.path, query, body))
-        route = self.server.routes.get(url.path, lambda query, body: (404, {}, {}))
+        route = self.server.routes.get(url.path, lambda query, body: (404, {}))
         result = route(query, body)
-        status, payload, headers = result if isinstance(result, tuple) else (200, result, {})
+        status, payload = result if isinstance(result, tuple) else (200, result)
         data = json.dumps(payload).encode()
         self.send_response(status)
-        for name, value in headers.items():
-            self.send_header(name, value)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)

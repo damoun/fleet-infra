@@ -100,7 +100,7 @@ def paymenter(path):
     base = jobkit.env("PAYMENTER_URL").rstrip("/")
     items, included, page = {}, {}, 1
     while True:
-        answer, _ = jobkit.request(
+        answer = jobkit.request(
             f"{base}/api/v1/admin/{path}&per_page=100&page={page}",
             jobkit.env("PAYMENTER_TOKEN"),
         )

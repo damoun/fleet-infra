@@ -401,7 +401,7 @@ class BtwTest(ScriptTest):
         self.assertIn("Correction of 2026-Q3: -1000.01 is over 1000", out)
 
     def test_an_api_error_gives_no_figures(self):
-        self.routes["/v2/refunds"] = lambda q, b: (500, {}, {})
+        self.routes["/v2/refunds"] = lambda q, b: (500, {})
         self.assertIn("HTTP 500", self.run_script("btw_quarterly.py", code=1))
 
     def test_reminder_until_marked_filed(self):

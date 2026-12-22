@@ -68,7 +68,6 @@ configMapGenerator:
       - scripts/jobkit.py
       - scripts/finance_monthly.py
       - scripts/growth_weekly.py
-      - scripts/engineering_hourly.py
       - scripts/usage_weekly.py
       - scripts/btw_quarterly.py
       - scripts/btw_remind.py
