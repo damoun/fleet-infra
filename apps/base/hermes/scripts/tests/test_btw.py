@@ -512,6 +512,17 @@ class BtwTest(ScriptTest):
         self.assertEqual(self.row(out, "1a"), "| 1a | 100 | 21 |")
         self.assertEqual(out.count("chargeback chb_1 of"), 1)
 
+    def test_a_sale_without_a_country_counts_as_dutch(self):
+        self.users["1"] = {}
+        self.users["2"] = {"vat_id": VAT_ID}
+        number = self.sale("121.00")
+        self.sale("50.00", user="2")
+        self.refund(number, "60.50")
+        out = self.report()
+        self.assertEqual(self.row(out, "1a"), "| 1a | 50 | 10 |")
+        self.assertIn("121.00 incl.: no customer country, counted with Dutch BTW", out)
+        self.assertIn("50.00 incl.: VAT ID but no customer country. Not counted.", out)
+
     def test_the_price_assumption_is_a_check(self):
         checks = self.report().split("## Checks")[1].split("## To decide")[0]
         self.assertIn("prices include 21% BTW", checks)
@@ -574,7 +585,7 @@ class BtwTest(ScriptTest):
 
     def test_doubtful_sales_are_listed_not_counted(self):
         self.users.update(
-            {"2": {"country": "United States"}, "3": {}, "4": {"country": "Greece", "vat_id": "DE1234"}}
+            {"2": {"country": "United States"}, "3": {"vat_id": VAT_ID}, "4": {"country": "Greece", "vat_id": "DE1234"}}
         )
         for user in ("2", "3", "4"):
             self.sale("121.00", user=user)

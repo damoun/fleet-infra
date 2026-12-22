@@ -123,8 +123,12 @@ def classify(properties):
     country = (properties.get("country") or "").strip()
     code = EU.get(country) or (country if country in EU.values() else None)
     vat_id = re.sub(r"[^A-Z0-9]", "", str(properties.get(vat_id_property()) or "").upper())
+    if not country and not vat_id:
+        # Below the threshold every EU consumer pays Dutch BTW, so the country
+        # changes nothing unless it is outside the EU.
+        return "consumer", "country unknown", vat_id, "no customer country"
     if not country:
-        return "unknown", None, vat_id, "no customer country"
+        return "unknown", None, vat_id, "VAT ID but no customer country"
     if not code:
         return "unknown", None, vat_id, "customer outside the EU"
     if code == "NL":
@@ -240,6 +244,11 @@ def add_sales(result, invoices, months):
                 "declare through OSS"
             )
             result.decide.append(f"{amount}: {why}. Not counted.")
+        elif invoice["doubt"]:
+            result.decide.append(
+                f"{amount}: {invoice['doubt']}, counted with Dutch BTW. Only wrong "
+                "if the customer is a business or outside the EU."
+            )
         elif invoice["kind"] == "business":
             result.decide.append(
                 f"{label}: counted in 3b and the ICP return. Paymenter's API does "
