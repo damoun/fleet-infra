@@ -309,6 +309,11 @@ def correction(invoice, taken, quarter, refund):
     return json.dumps(entry)
 
 
+def mollie_by_id(path, key, **params):
+    """A list that shifts while it is paged can repeat an item."""
+    return {item["id"]: item for item in jobkit.mollie(path, key, **params)}
+
+
 def reconcile_mollie(result, invoices, quarter):
     months = months_of(quarter)
 
@@ -318,14 +323,14 @@ def reconcile_mollie(result, invoices, quarter):
     # An organisation token must name the profile; an API key must not.
     profile_id = jobkit.env("MOLLIE_PROFILE_ID", "")
     profile = {"profileId": profile_id} if profile_id else {}
-    payments = {p["id"]: p for p in jobkit.mollie("/v2/payments", "payments", **profile)}
+    payments = mollie_by_id("/v2/payments", "payments", **profile)
 
     late = list_paid_across_quarters(result, invoices, payments, quarter)
 
     refunds = sorted(
         (
             r
-            for r in jobkit.mollie("/v2/refunds", "refunds", **profile)
+            for r in mollie_by_id("/v2/refunds", "refunds", **profile).values()
             if r["status"] not in ("failed", "canceled")
         ),
         key=lambda r: datetime.fromisoformat(r["createdAt"]),
@@ -449,7 +454,7 @@ def reconcile_mollie(result, invoices, quarter):
         else:
             result.decide.append(f"{label}: no invoice in 1a or 3b to take it off.")
 
-    for chargeback in jobkit.mollie("/v2/chargebacks", "chargebacks", **profile):
+    for chargeback in mollie_by_id("/v2/chargebacks", "chargebacks", **profile).values():
         if in_quarter(chargeback["createdAt"]) and not chargeback.get("reversedAt"):
             invoice = original(chargeback)
             result.decide.append(
@@ -460,7 +465,8 @@ def reconcile_mollie(result, invoices, quarter):
 
 
 def add_mollie_invoices(result, months):
-    for invoice in jobkit.mollie("/v2/invoices", "invoices", year=months[0][:4]):
+    invoices = mollie_by_id("/v2/invoices", "invoices", year=months[0][:4])
+    for invoice in invoices.values():
         if invoice["issuedAt"][:7] not in months:
             continue
         label = f"Mollie {jobkit.clean(invoice['reference'])} of {invoice['issuedAt']}"
