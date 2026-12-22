@@ -1,0 +1,294 @@
+# The sandbox with a home that survives and a Rex server. Shared by the vexa
+# profiles and their owner.
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: workspace
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: local-retain
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: workspace
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: workspace
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: workspace
+        egress.damoun.casa/client: "true"
+        # Lets the NetBird routers open connections to this pod.
+        edge.damoun.casa/exposed: "true"
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # Rex is closed source, so it is downloaded here and not baked into the
+        # public image. Version and checksum come from
+        # https://blob.superlogical.com/api/releases/rex/stable
+        - name: init
+          image: &image ghcr.io/damoun/hermes-sandbox:main@sha256:8e266772eb0ab64ad9680622840fd03363683c7a41f962c6ba08c9c18fed8675
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              # local-path creates the volume root as root 0777.
+              mkdir -p -m 0700 /vol/agent
+              curl -fsSL --retry 5 --retry-all-errors -o /opt/rex/rex.tar.gz \
+                https://blob.superlogical.com/download/rex/stable/fd6318a2a8b1aeb29f554dc25d55aaaa8febbdb0/rex-linux-amd64.tar.gz
+              echo "5edbd023e837b88cc376b547ac0c8408091930ba61cb941e5b429da1e22a19ac  /opt/rex/rex.tar.gz" | sha256sum -c -
+              tar -xzf /opt/rex/rex.tar.gz -C /opt/rex rex
+              rm /opt/rex/rex.tar.gz
+          env:
+            - name: HTTPS_PROXY
+              value: http://egress-proxy.hermes.svc.cluster.local:8080
+            - name: CURL_CA_BUNDLE
+              value: /etc/egress-ca/ca.crt
+          securityContext: &securityContext
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: home
+              mountPath: /vol
+            - name: rex
+              mountPath: /opt/rex
+            - name: egress-ca
+              mountPath: /etc/egress-ca
+              readOnly: true
+      containers:
+        - name: workspace
+          image: *image
+          # The Rex server runs beside sshd, which stays PID 1.
+          command:
+            - /bin/sh
+            - -c
+            - |
+              rex server run &
+              exec /usr/local/bin/entrypoint.sh
+          env:
+            - name: SSH_SETENV
+              value: HTTPS_PROXY HTTP_PROXY NO_PROXY SSL_CERT_FILE CURL_CA_BUNDLE REQUESTS_CA_BUNDLE NODE_EXTRA_CA_CERTS GIT_SSL_CAINFO CLAUDE_CODE_OAUTH_TOKEN GH_TOKEN LUMO_API_KEY MOLLIE_API_KEY CLOUDFLARE_API_TOKEN
+            - name: SANDBOX_IDLE_SECONDS
+              value: "0"
+            - name: HTTPS_PROXY
+              value: &proxy http://egress-proxy.hermes.svc.cluster.local:8080
+            - name: HTTP_PROXY
+              value: *proxy
+            - name: NO_PROXY
+              value: &noproxy localhost,127.0.0.1
+            # entrypoint.sh sets these for SSH sessions; the Rex server starts
+            # before it.
+            - name: PLAYWRIGHT_MCP_PROXY_SERVER
+              value: *proxy
+            - name: PLAYWRIGHT_MCP_PROXY_BYPASS
+              value: *noproxy
+            - name: SSL_CERT_FILE
+              value: &ca /etc/egress-ca/ca.crt
+            - name: CURL_CA_BUNDLE
+              value: *ca
+            - name: REQUESTS_CA_BUNDLE
+              value: *ca
+            - name: NODE_EXTRA_CA_CERTS
+              value: *ca
+            # git ignores SSL_CERT_FILE.
+            - name: GIT_SSL_CAINFO
+              value: *ca
+            # Dummy tokens, swapped for the real keys by the egress proxy.
+            - name: CLAUDE_CODE_OAUTH_TOKEN
+              value: sk-ant-oat01-proxy-claude
+            - name: GH_TOKEN
+              value: proxy-github
+            - name: LUMO_API_KEY
+              value: proxy-lumo
+            - name: MOLLIE_API_KEY
+              value: proxy-mollie
+            - name: CLOUDFLARE_API_TOKEN
+              value: proxy-cloudflare
+          ports:
+            - name: ssh
+              containerPort: 2222
+          readinessProbe:
+            tcpSocket:
+              port: ssh
+          # Restart the pod if the Rex server dies.
+          livenessProbe:
+            exec:
+              command:
+                - rex
+                - --autostart=false
+                - server
+                - status
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 10
+          lifecycle:
+            # Saves the sessions; they are restored at the next start.
+            preStop:
+              exec:
+                command:
+                  - rex
+                  - --autostart=false
+                  - server
+                  - stop
+          securityContext: *securityContext
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              memory: 6Gi
+          volumeMounts:
+            - name: home
+              mountPath: /home/agent
+              subPath: agent
+            - name: rex
+              mountPath: /usr/local/bin/rex
+              subPath: rex
+              readOnly: true
+            - name: gitconfig
+              mountPath: /etc/gitconfig
+              subPath: gitconfig
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+            - name: run
+              mountPath: /run/sshd
+            - name: authorized-keys
+              mountPath: /etc/ssh/authorized_keys
+              readOnly: true
+            - name: host-key
+              mountPath: /etc/ssh/host
+              readOnly: true
+            - name: egress-ca
+              mountPath: /etc/egress-ca
+              readOnly: true
+      volumes:
+        - name: home
+          persistentVolumeClaim:
+            claimName: workspace
+        - name: rex
+          emptyDir:
+            sizeLimit: 128Mi
+        - name: gitconfig
+          configMap:
+            name: workspace-gitconfig
+        - name: tmp
+          emptyDir:
+            sizeLimit: 2Gi
+        - name: run
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        - name: authorized-keys
+          configMap:
+            name: hermes-workspace-authorized-keys
+        - name: host-key
+          secret:
+            secretName: hermes-workspace-host-key
+        - name: egress-ca
+          secret:
+            secretName: egress-proxy-ca
+            items:
+              - key: ca.crt
+                path: ca.crt
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: workspace
+spec:
+  selector:
+    app.kubernetes.io/name: workspace
+  ports:
+    - name: ssh
+      port: 2222
+      targetPort: ssh
+---
+# SSH for the owner, through NetBird. An address from the never-announced pool,
+# and no node ports, so the LAN cannot reach it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: workspace-ssh
+  labels:
+    lb.damoun.casa/pool: priv
+  annotations:
+    lbipam.cilium.io/ips: 172.28.0.12
+spec:
+  type: LoadBalancer
+  allocateLoadBalancerNodePorts: false
+  selector:
+    app.kubernetes.io/name: workspace
+  ports:
+    - name: ssh
+      port: 22
+      targetPort: ssh
+---
+# No egress besides the proxy.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: workspace
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: workspace
+  # Overrides the cluster baseline's kube-apiserver allow; this pod never needs it.
+  egressDeny:
+    - toEntities:
+        - kube-apiserver
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: hermes
+        - matchLabels:
+            io.kubernetes.pod.namespace: netbird
+            app.kubernetes.io/name: rtr
+      toPorts:
+        - ports:
+            - port: "2222"
+              protocol: TCP
+---
+# SSH public keys. The workspace accepts the keys listed here.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hermes-workspace-authorized-keys
+data:
+  authorized_keys: |
+    ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINlka8szyZWbWBrszlDFv+xccKd0TLgi1A0JyfGDT2aU hermes-gateway
+    # The owner's iPhone (Rex) and Mac keys go below.
+---
+# The public half of hermes-workspace-host-key, which Hermes checks.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hermes-workspace-known-hosts
+data:
+  known_hosts: |
+    # [workspace.hermes.svc.cluster.local]:2222 ssh-ed25519 AAAA...
