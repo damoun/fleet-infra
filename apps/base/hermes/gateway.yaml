@@ -73,6 +73,11 @@ spec:
                 env=profile.env
                 [ -f "$name.env" ] && env=$name.env
                 install -m 0600 "$env" "$home/.env"
+                # A named profile reads only this file. printf is a shell
+                # builtin, so the key never shows in a process list.
+                if grep -q '^CAMOFOX_URL=' "$env"; then
+                  printf 'CAMOFOX_API_KEY=%s\n' "$CAMOFOX_ACCESS_KEY" >> "$home/.env"
+                fi
               done
               cd /vol/hermes
               rm -rf plugins/hermex-push
@@ -82,6 +87,12 @@ spec:
               # The dashboard reaches Pocket ID directly (public certificate)
               # and everything else through the proxy (its own CA).
               cat /etc/ssl/certs/ca-certificates.crt /etc/egress-ca/ca.crt > /etc/ca-bundle/ca.crt
+          env:
+            - name: CAMOFOX_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: camofox-key
+                  key: CAMOFOX_ACCESS_KEY
           securityContext: &securityContext
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -146,6 +157,11 @@ spec:
               value: sk-ant-oat01-proxy-claude
             - name: CAMOFOX_URL
               value: https://camofox.hermes.svc.cluster.local:9443
+            - name: CAMOFOX_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: camofox-key
+                  key: CAMOFOX_ACCESS_KEY
             - name: SEARXNG_URL
               value: http://searxng.searxng.svc.cluster.local:8080
             - name: HERMEX_PUSH_RELAY_URL
@@ -215,6 +231,11 @@ spec:
               value: sk-ant-oat01-proxy-claude
             - name: CAMOFOX_URL
               value: https://camofox.hermes.svc.cluster.local:9443
+            - name: CAMOFOX_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: camofox-key
+                  key: CAMOFOX_ACCESS_KEY
             - name: SEARXNG_URL
               value: http://searxng.searxng.svc.cluster.local:8080
             - name: HERMEX_PUSH_RELAY_URL
