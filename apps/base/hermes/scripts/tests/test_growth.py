@@ -1,5 +1,3 @@
-import unittest
-
 from fake import ScriptTest
 
 SITE = "/webmasters/v3/sites/sc-domain%3Aexample.invalid/searchAnalytics/query"
@@ -61,7 +59,3 @@ class GrowthTest(ScriptTest):
         self.routes[SITE] = lambda q, b: (500, {}, {})
         self.assertIn("HTTP 500", self.run_script("growth_weekly.py", code=1))
         self.assertFalse((self.home / "script-state").exists())
-
-
-if __name__ == "__main__":
-    unittest.main()
