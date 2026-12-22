@@ -49,7 +49,7 @@ def main():
             if key in seen:
                 old = seen[key]
             elif state or (row["first_seen"] or 0) >= week_ago.timestamp():
-                old = [0] * len(TOKENS) + [0]
+                old = [0] * (len(TOKENS) + 1)
             else:
                 continue  # first report: older sessions only set the baseline
             delta = [max(new - was, 0) for new, was in zip(counts, old)]
