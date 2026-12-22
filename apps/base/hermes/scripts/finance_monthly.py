@@ -53,6 +53,7 @@ def main():
         print(f"| {name} | {count} | {amount:.2f} |")
     print(f"| Fees | | {fees:.2f} |")
     print(f"| Net | | {sum(row[1] for row in totals.values()) + fees:.2f} |")
+    print("\nMollie only: PayPal payments are not in these figures.")
     if other:
         print("\nOther balance movements:")
         for kind, amount in sorted(other.items()):
