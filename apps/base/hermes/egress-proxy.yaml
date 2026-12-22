@@ -90,7 +90,7 @@ transforms:
             # Also matches inside git's Basic credentials.
             match_headers:
               - Authorization
-          # No require: other clients call this API anonymously.
+          # No require, here and for git: other clients use GitHub anonymously.
           rules:
             - host: api.github.com
               methods:
@@ -107,8 +107,8 @@ transforms:
             proxy_value: proxy-github
             match_headers:
               - Authorization
-            require: true
-          # git over HTTPS. A trailing * stops at "/", hence both spellings.
+          # git over HTTPS. "/*" matches any depth, but "fleet-infra*" would
+          # stop at "/", hence both spellings.
           rules:
             - host: github.com
               methods:
