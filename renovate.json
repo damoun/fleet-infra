@@ -355,8 +355,9 @@
       ]
     },
     {
-      "description": "Git sources have no release timestamp; the release-age workflow holds these for 7 days from first sight instead.",
+      "description": "Git sources and the Lumo Code version file have no release timestamp; the release-age workflow holds these for 7 days from first sight instead.",
       "matchDatasources": [
+        "custom.lumo-code",
         "git-refs",
         "git-tags"
       ],
@@ -463,16 +464,6 @@
       "groupName": "opentofu",
       "matchPackageNames": [
         "opentofu/opentofu"
-      ]
-    },
-    {
-      "description": "The Lumo Code version file has no release timestamp; the release-age workflow holds it instead.",
-      "matchDatasources": [
-        "custom.lumo-code"
-      ],
-      "minimumReleaseAgeBehaviour": "timestamp-optional",
-      "addLabels": [
-        "no-release-age"
       ]
     },
     {
