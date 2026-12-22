@@ -148,11 +148,12 @@ class BtwTest(ScriptTest):
         self.fees = [
             {
                 "reference": "M-1",
+                "id": "inv_new",
                 "issuedAt": "2026-10-03",
                 "netAmount": eur("10.00"),
                 "vatAmount": eur("2.10"),
             },
-            {"reference": "M-old", "issuedAt": "2026-09-03"},
+            {"id": "inv_old", "reference": "M-old", "issuedAt": "2026-09-03"},
         ]
         self.purchases(*self.quarter())
         out = self.report()
@@ -444,6 +445,25 @@ class BtwTest(ScriptTest):
     def test_a_refund_still_queued_a_quarter_later_is_listed(self):
         self.queued_refund("pending")
         self.assertIn("created in 2026-Q4, still pending", self.report("2027-Q1"))
+
+    def test_repeated_mollie_items_are_counted_once(self):
+        number = self.sale("242.00")
+        self.refund(number, "121.00")
+        self.chargebacks.append(
+            {"id": "chb_1", "createdAt": "2026-12-01T10:00:00+00:00",
+             "paymentId": f"tr_{number}", "amount": eur("1.00")}
+        )  # fmt: skip
+        self.fees.append(
+            {"id": "inv_1", "reference": "M-1", "issuedAt": "2026-12-05",
+             "netAmount": eur("100.00"), "vatAmount": eur("21.00")}
+        )  # fmt: skip
+        for items in (self.refunds, self.chargebacks, self.fees):
+            items.append(items[0])
+        self.purchases()
+        out = self.report()
+        self.assertEqual(self.row(out, "1a"), "| 1a | 100 | 21 |")
+        self.assertEqual(self.row(out, "5b"), "| 5b |  | 21 |")
+        self.assertEqual(out.count("chargeback chb_1 of"), 1)
 
     def test_pages_and_repeats_are_counted_once(self):
         for _ in range(5):
