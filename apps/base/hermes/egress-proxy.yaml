@@ -118,3 +118,31 @@ transforms:
                 - /vexahost/*
                 - /damoun/fleet-infra/*
                 - /damoun/fleet-infra.git/*
+        - source:
+            type: file
+            path: /etc/iron-proxy/secrets/mollie
+          replace:
+            proxy_value: proxy-mollie
+            match_headers:
+              - Authorization
+            require: true
+          rules:
+            - host: api.mollie.com
+              methods:
+                - GET
+        - source:
+            type: file
+            path: /etc/iron-proxy/secrets/paymenter
+          replace:
+            proxy_value: proxy-paymenter
+            match_headers:
+              - Authorization
+            require: true
+          # What the BTW script reads; the rest of the shop stays open to all.
+          rules:
+            - host: vexa.host
+              methods:
+                - GET
+              paths:
+                - /api/v1/admin/invoices
+                - /api/v1/admin/users
