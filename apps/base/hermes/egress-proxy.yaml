@@ -82,3 +82,103 @@ transforms:
                 - GET
               paths:
                 - /v27.0/17841*
+        - source:
+            type: file
+            path: /etc/iron-proxy/secrets/github
+          replace:
+            proxy_value: proxy-github
+            # Also matches inside git's Basic credentials.
+            match_headers:
+              - Authorization
+          # No require: other clients call this API anonymously.
+          rules:
+            - host: api.github.com
+              methods:
+                - GET
+                - HEAD
+                - POST
+                - PUT
+                - PATCH
+                - DELETE
+        - source:
+            type: file
+            path: /etc/iron-proxy/secrets/github
+          replace:
+            proxy_value: proxy-github
+            match_headers:
+              - Authorization
+            require: true
+          # git over HTTPS. A trailing * stops at "/", hence both spellings.
+          rules:
+            - host: github.com
+              methods:
+                - GET
+                - POST
+              paths:
+                - /vexahost/*
+                - /damoun/fleet-infra/*
+                - /damoun/fleet-infra.git/*
+        - source:
+            type: file
+            path: /etc/iron-proxy/secrets/mollie
+          replace:
+            proxy_value: proxy-mollie
+            match_headers:
+              - Authorization
+            require: true
+          rules:
+            - host: api.mollie.com
+              methods:
+                - GET
+        - source:
+            type: file
+            path: /etc/iron-proxy/secrets/lumo
+          replace:
+            proxy_value: proxy-lumo
+            match_headers:
+              - Authorization
+            require: true
+          rules:
+            - host: lumo-api.proton.me
+              methods:
+                - GET
+                - POST
+              paths:
+                - /v1/*
+            - host: lumo.proton.me
+              methods:
+                - GET
+                - POST
+              paths:
+                - /api/ai/v1/*
+        - source:
+            type: file
+            path: /etc/iron-proxy/secrets/cloudflare
+          replace:
+            proxy_value: proxy-cloudflare
+            match_headers:
+              - Authorization
+            require: true
+          # The analytics API only.
+          rules:
+            - host: api.cloudflare.com
+              methods:
+                - POST
+              paths:
+                - /client/v4/graphql
+  # Search Console. The proxy mints and sets the token itself, so clients send
+  # none. It also answers every request to Google's OAuth token endpoint with a
+  # stub.
+  - name: gcp_auth
+    config:
+      keyfile_path: /etc/iron-proxy/secrets/gsc.json
+      scopes:
+        - https://www.googleapis.com/auth/webmasters.readonly
+      rules:
+        - host: searchconsole.googleapis.com
+          methods:
+            - GET
+            - POST
+          paths:
+            - /webmasters/v3/sites
+            - /webmasters/v3/sites/*
