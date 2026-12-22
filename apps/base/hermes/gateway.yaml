@@ -83,7 +83,8 @@ spec:
               rm -rf plugins/hermex-push
               cp -r /opt/hermex-push plugins/hermex-push
               install -m 0600 /etc/hermes-ssh/id_ed25519 .ssh/id_ed25519
-              install -m 0644 /etc/hermes-ssh/known_hosts .ssh/known_hosts
+              awk 1 /etc/hermes-ssh/known_hosts /etc/workspace-known-hosts/known_hosts > .ssh/known_hosts
+              chmod 0644 .ssh/known_hosts
               # The dashboard reaches Pocket ID directly (public certificate)
               # and everything else through the proxy (its own CA).
               cat /etc/ssl/certs/ca-certificates.crt /etc/egress-ca/ca.crt > /etc/ca-bundle/ca.crt
@@ -110,6 +111,9 @@ spec:
               readOnly: true
             - name: ssh
               mountPath: /etc/hermes-ssh
+              readOnly: true
+            - name: workspace-known-hosts
+              mountPath: /etc/workspace-known-hosts
               readOnly: true
             - name: egress-ca
               mountPath: /etc/egress-ca
@@ -294,6 +298,9 @@ spec:
         - name: ssh
           secret:
             secretName: hermes-gateway-ssh
+        - name: workspace-known-hosts
+          configMap:
+            name: hermes-workspace-known-hosts
         - name: egress-ca
           secret:
             secretName: egress-proxy-ca
@@ -345,6 +352,13 @@ spec:
     - toEndpoints:
         - matchLabels:
             app.kubernetes.io/name: sandbox
+      toPorts:
+        - ports:
+            - port: "2222"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: workspace
       toPorts:
         - ports:
             - port: "2222"
