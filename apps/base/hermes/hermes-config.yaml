@@ -211,9 +211,9 @@ mcp_servers:
         - edit_file
         - append_file
         - create_directory
-  # The same, in folders of their own, for the bots that see personal data. Give
-  # a profile this server or the one above, never both: the other bots read the
-  # open web and must not see these pages.
+  # The same, in folders of their own, for the bots that handle personal data.
+  # Give a profile this server or the one above, never both: the other bots must
+  # not see these pages.
   pages-home:
     url: http://pages.pages.svc.cluster.local:8001/notes/mcp
     tools: *pageTools
