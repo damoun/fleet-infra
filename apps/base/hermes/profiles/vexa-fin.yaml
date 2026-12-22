@@ -1,6 +1,7 @@
-# Finance. Customers' payments and invoices: every model call stays with Mistral
-# (EU), without a browser or web search (queries reach search engines). Its
-# shell is the workspace, where the egress proxy lends it read-only keys.
+# Finance. Customers' payments and invoices: its own model calls all stay with
+# Mistral (EU), without a browser or web search (queries reach search engines).
+# Not covered: what it answers to the default profile, and what the other
+# profiles in the shared workspace read there.
 providers:
   mistral:
     api: https://api.eu.mistral.ai/v1
@@ -29,14 +30,18 @@ delegation:
 terminal:
   ssh_host: workspace.hermes.svc.cluster.local
 # The workspace also holds a GitHub account and coding agents, which are not
-# for this profile. These globs refuse the obvious forms only.
+# for this profile. These globs refuse the obvious forms only, and match command
+# positions so that an invoice may mention the names.
 approvals:
   deny:
-    - "*git* push*"
-    - "*gh pr*"
-    - "*gh api*"
-    - "*claude*"
-    - "*lumo*"
+    - "git *push*"
+    - "*[;&|] git *push*"
+    - "gh *"
+    - "*[;&|] gh *"
+    - "claude *"
+    - "*[;&|] claude *"
+    - "lumo *"
+    - "*[;&|] lumo *"
 agent:
   disabled_toolsets:
     - image_gen
