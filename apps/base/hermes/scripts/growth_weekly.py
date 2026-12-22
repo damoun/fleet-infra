@@ -113,7 +113,6 @@ def main():
         print(f"\nTop {key} (visits):")
         for name, visits in top[key]:
             print(f"- {jobkit.clean(name)}: {visits}")
-    print(end="", flush=True)
     jobkit.save_state("growth", {"end": end.isoformat(), "totals": totals, "before": state})
 
 

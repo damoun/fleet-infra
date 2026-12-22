@@ -73,7 +73,6 @@ def main():
             counts = " | ".join(f"{n:,}" for n in tokens)
             print(f"| {bot} | {counts} | {cost:.2f}{f' ({notes})' if notes else ''} |")
         print(f"\nTotal: {sum(row[2] for row in table):.2f} USD (Hermes estimate)")
-    print(end="", flush=True)
     before = {"at": since, "rows": seen} if state else None
     jobkit.save_state("usage", {"at": now.isoformat(), "rows": snapshot, "before": before})
 
