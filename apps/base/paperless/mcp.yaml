@@ -36,9 +36,11 @@ spec:
             # Leaves out users, mail, sharing (public links) and embeddings search.
             - name: PAPERLESS_TOOLSETS
               value: core,workflow,helpers,automation,documents,system
+            # upload_document reads this pod's own files, including what another
+            # caller's download tools wrote to /tmp.
             - name: PAPERLESS_DISABLED_TOOLS
               value: >-
-                delete_document,delete_document_note,delete_document_version,delete_correspondent,delete_document_type,delete_tag,delete_storage_path,empty_trash,bulk_set_object_permissions,create_workflow,update_workflow,update_config,run_task,merge_documents,edit_pdf_document,remove_document_password,upload_document_version,set_document_version_label
+                delete_document,delete_document_note,delete_document_version,delete_correspondent,delete_document_type,delete_tag,delete_storage_path,empty_trash,bulk_set_object_permissions,create_workflow,update_workflow,update_config,run_task,merge_documents,edit_pdf_document,remove_document_password,upload_document_version,set_document_version_label,upload_document
             # Required at startup; only used for the embeddings index, which is off.
             - name: PAPERLESS_TOKEN
               valueFrom:
