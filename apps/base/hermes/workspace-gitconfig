@@ -7,3 +7,6 @@
 	extraHeader = Authorization: Basic eC1hY2Nlc3MtdG9rZW46cHJveHktZ2l0aHVi
 [http "https://github.com/damoun/fleet-infra.git"]
 	extraHeader = Authorization: Basic eC1hY2Nlc3MtdG9rZW46cHJveHktZ2l0aHVi
+[user]
+	name = damoun-bot
+	email = 130664304+damoun-bot@users.noreply.github.com
