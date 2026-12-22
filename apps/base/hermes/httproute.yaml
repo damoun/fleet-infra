@@ -26,8 +26,17 @@ spec:
   hostnames:
     - talk.core.ams.damoun.casa
   rules:
-    # An answer takes minutes. Envoy drops a silent stream after 5 anyway.
-    - timeouts:
+    # Only what the Shortcut and the probe need: the key would otherwise open
+    # the session, run, job and approval routes too.
+    - matches:
+        - path:
+            type: Exact
+            value: /v1/responses
+        - path:
+            type: Exact
+            value: /health
+      # An answer takes minutes. Envoy drops a silent stream after 5 anyway.
+      timeouts:
         request: 300s
       backendRefs:
         - name: hermes-api
