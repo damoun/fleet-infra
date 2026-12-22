@@ -46,7 +46,7 @@ class BtwTest(ScriptTest):
             "links": {"next": "more" if more else None},
         }
 
-    def sale(self, price, user="1", day="2026-11-05", status="paid", pay=True, ref="Service"):
+    def sale(self, price, user="1", day="2026-11-05", status="paid", pay=True, ref="Service", paid_on=None):
         number = str(len(self.invoices) + 1)
         self.items.append(
             (
@@ -69,6 +69,7 @@ class BtwTest(ScriptTest):
                     "status": status,
                     "currency_code": "EUR",
                     "created_at": f"{day}T10:00:00.000000Z",
+                    "updated_at": f"{paid_on or day}T10:00:00.000000Z",
                 },
                 "relationships": {
                     "items": {"data": [{"type": "invoice_items", "id": number}]},
@@ -81,7 +82,7 @@ class BtwTest(ScriptTest):
                 {
                     "id": f"tr_{number}",
                     "status": "paid",
-                    "paidAt": f"{day}T10:05:00+00:00",
+                    "paidAt": f"{paid_on or day}T10:05:00+00:00",
                     "amount": eur(price),
                     "metadata": {"invoice_id": int(number)},
                 }
@@ -181,6 +182,41 @@ class BtwTest(ScriptTest):
         number = self.sale("121.00", status="cancelled")
         self.refund(number, "121.00")
         self.assertEqual(self.row(self.report(), "1a"), "| 1a | 0 | 0 |")
+
+    def test_an_earlier_invoice_paid_this_quarter_is_listed(self):
+        by_mollie = self.sale("121.00", day="2026-09-28", paid_on="2026-10-12")
+        by_other = self.sale("60.50", day="2026-09-29", paid_on="2026-10-13", pay=False)
+        out = self.report()
+        self.assertEqual(self.row(out, "1a"), "| 1a | 0 | 0 |")
+        for number, amount, dated, paid in (
+            (by_mollie, "121.00", "2026-09-28", "2026-10-12"),
+            (by_other, "60.50", "2026-09-29", "2026-10-13"),
+        ):
+            self.assertIn(
+                f"invoice {number}, {amount} incl., dated {dated}, paid {paid}: "
+                "belongs to 2026-Q3",
+                out,
+            )
+
+    def test_an_invoice_paid_after_the_quarter_is_counted_and_listed(self):
+        number = self.sale("121.00", day="2026-12-28", paid_on="2027-01-05")
+        out = self.report()
+        self.assertEqual(self.row(out, "1a"), "| 1a | 100 | 21 |")
+        self.assertIn(f"invoice {number}, 121.00 incl., dated 2026-12-28, paid 2027-01-05", out)
+
+    def test_a_refund_of_a_sale_paid_late_is_not_taken_off(self):
+        number = self.sale("121.00", day="2026-09-28", paid_on="2026-10-12")
+        self.refund(number, "121.00")
+        out = self.report()
+        self.assertEqual(self.row(out, "1a"), "| 1a | 0 | 0 |")
+        self.assertIn("only take it off", out)
+
+    def test_a_later_refund_of_a_sale_paid_late_is_not_taken_off(self):
+        number = self.sale("121.00", day="2026-06-29", paid_on="2026-07-02")
+        self.refund(number, "121.00")
+        out = self.report()
+        self.assertEqual(self.row(out, "1a"), "| 1a | 0 | 0 |")
+        self.assertIn("only take it off", out)
 
     def test_pages_and_repeats_are_counted_once(self):
         for _ in range(5):
