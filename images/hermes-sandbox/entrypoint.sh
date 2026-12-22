@@ -11,10 +11,11 @@ elif [ ! -f "$key" ]; then
 	ssh-keygen -q -t ed25519 -N '' -f "$key"
 fi
 
-# Hand the listed container env vars (proxy, CA, dummy tokens) to SSH sessions.
+# Hand the image's settings and the listed container env vars (proxy, CA,
+# dummy tokens) to SSH sessions.
 # sshd keeps only the first SetEnv line, so all pairs go on one.
 pairs=""
-for name in ${SSH_SETENV:-}; do
+for name in DISABLE_UPDATES LUMO_NO_UPDATE_CHECK ${SSH_SETENV:-}; do
 	case "$name" in *[!A-Za-z0-9_]*) continue ;; esac
 	eval "value=\${$name:-}"
 	if [ -n "$value" ]; then

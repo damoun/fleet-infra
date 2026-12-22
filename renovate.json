@@ -27,6 +27,12 @@
       "/.+\\.ya?ml$/"
     ]
   },
+  "customDatasources": {
+    "lumo-code": {
+      "defaultRegistryUrlTemplate": "https://lumo.protondownload.com/code/latest/VERSION",
+      "format": "plain"
+    }
+  },
   "customManagers": [
     {
       "customType": "regex",
@@ -460,12 +466,23 @@
       ]
     },
     {
+      "description": "The Lumo Code version file has no release timestamp; the release-age workflow holds it instead.",
+      "matchDatasources": [
+        "custom.lumo-code"
+      ],
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
+      "addLabels": [
+        "no-release-age"
+      ]
+    },
+    {
       "description": "Renovate bumps the version but not the checksum pinned for it.",
       "matchDepNames": [
         "christiaangoossens/hass-oidc-auth",
         "@anthropic-ai/claude-code",
         "cli/cli",
         "getsops/sops",
+        "lumo-code",
         "opentofu/opentofu"
       ],
       "automerge": false
