@@ -1,5 +1,3 @@
-FROM docker.io/library/node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS node
-
 # Release binaries, checksum-pinned. Renovate bumps a version but not its
 # checksum, so update both by hand.
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS tools
@@ -27,7 +25,7 @@ RUN set -eu; \
 # Playwright CLI and the headless Chromium its lockfile selects. Playwright does
 # not verify the browser download, so the build compares the unpacked tree with a
 # pinned hash. A new @playwright/cli means a new hash: take it from the failure.
-FROM node AS playwright
+FROM docker.io/library/node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS playwright
 WORKDIR /opt/playwright-cli
 COPY package.json package-lock.json ./
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
@@ -102,7 +100,7 @@ COPY --from=tools /out/ /usr/local/bin/
 ARG CLAUDE_CODE_VERSION=2.1.323
 ADD --chmod=755 --checksum=sha256:604d29a6869409106b6a1110bdadcc8b72e8654a5a865d23258f938a696e348e https://downloads.claude.ai/claude-code-releases/${CLAUDE_CODE_VERSION}/linux-x64/claude /usr/local/bin/claude
 
-COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=playwright /usr/local/bin/node /usr/local/bin/node
 COPY --from=playwright /opt/playwright-cli /opt/playwright-cli
 COPY --from=playwright /opt/ms-playwright /opt/ms-playwright
 RUN ln -s /opt/playwright-cli/node_modules/.bin/playwright-cli /usr/local/bin/playwright-cli
