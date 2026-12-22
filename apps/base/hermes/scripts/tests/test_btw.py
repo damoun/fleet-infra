@@ -567,6 +567,10 @@ class BtwTest(ScriptTest):
         self.routes["/v2/refunds"] = lambda q, b: (500, {})
         self.assertIn("HTTP 500", self.run_script("btw_quarterly.py", code=1))
 
+    def test_a_next_page_that_is_a_local_file_is_refused(self):
+        self.routes["/v2/refunds"] = lambda q, b: mollie_page("refunds", [], "file:///etc/hosts")
+        self.assertIn("not a web address", self.run_script("btw_quarterly.py", code=1))
+
     def test_reminder_until_marked_filed(self):
         self.env["JOBS_NOW"] = "2027-01-20T09:00:00+01:00"
         self.assertIn("BTW 2026-Q4 is not marked", self.run_script("btw_remind.py"))

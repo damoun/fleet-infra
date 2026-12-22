@@ -47,7 +47,11 @@ def request(url, token, body=None):
         data = json.dumps(body).encode()
         headers["Content-Type"] = "application/json"
     where = f"{'GET' if data is None else 'POST'} {url.split('?')[0]}"
+    # The next page's address comes from the API; urllib would also open file://.
+    if not url.startswith(("https://", "http://")):
+        raise SystemExit(f"{where}: not a web address")
     try:
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
         with urllib.request.urlopen(
             urllib.request.Request(url, data=data, headers=headers), timeout=60
         ) as response:
