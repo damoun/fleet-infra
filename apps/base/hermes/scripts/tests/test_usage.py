@@ -1,0 +1,51 @@
+import sqlite3
+import unittest
+from contextlib import closing
+from datetime import datetime
+
+from fake import ScriptTest
+
+NOW = datetime.fromisoformat(ScriptTest.now).timestamp()
+
+
+class UsageTest(ScriptTest):
+    def record(self, directory, session, tokens, cost, age_days=1, status="estimated"):
+        directory.mkdir(parents=True, exist_ok=True)
+        with closing(sqlite3.connect(directory / "state.db")) as db, db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS session_model_usage (session_id, model,"
+                " billing_provider, billing_base_url, billing_mode, task,"
+                " input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,"
+                " estimated_cost_usd, actual_cost_usd, cost_status, first_seen,"
+                " PRIMARY KEY (session_id, model))"
+            )
+            db.execute(
+                "INSERT OR REPLACE INTO session_model_usage VALUES"
+                " (?, 'm', '', '', '', '', ?, 10, 0, 0, ?, 0, ?, ?)",
+                (session, tokens, cost, status, NOW - age_days * 86400),
+            )
+
+    def test_reports_each_bot_once(self):
+        bot = self.home / "profiles" / "vexa"
+        self.record(self.home, "old", 9000, 9.0, age_days=30)
+        self.record(self.home, "a", 1000, 0.5)
+        self.record(bot, "b", 2000, 0.0, status="unknown")
+        first = self.run_script("usage_weekly.py")
+        self.assertIn("| default | 1,000 | 10 | 0 | 0 | 0.50 |", first)
+        self.assertIn("| vexa | 2,000 | 10 | 0 | 0 | 0.00 (some unpriced) |", first)
+        self.assertEqual(self.run_script("usage_weekly.py"), "")
+
+        # Only the growth of a long session counts.
+        self.record(self.home, "old", 9100, 9.25, age_days=30)
+        self.assertIn("| default | 100 | 0 | 0 | 0 | 0.25 |", self.run_script("usage_weekly.py"))
+
+        # A report that never arrived is sent again.
+        self.job_status("usage_weekly.py", "delivery_failed")
+        self.assertIn("| default | 100 |", self.run_script("usage_weekly.py"))
+
+    def test_no_database_is_a_failure(self):
+        self.run_script("usage_weekly.py", code=1)
+
+
+if __name__ == "__main__":
+    unittest.main()
