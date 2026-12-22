@@ -11,6 +11,7 @@ resources:
   - sandbox-host-key-secret.yaml
   - webhook-secret.yaml
   - camofox-key-secret.yaml
+  - api-server-secret.yaml
   - gateway.yaml
   - dashboard.yaml
   - httproute.yaml
