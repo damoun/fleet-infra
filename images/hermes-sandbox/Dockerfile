@@ -123,5 +123,12 @@ COPY trust-egress-ca.sh /usr/local/bin/trust-egress-ca.sh
 
 USER 10001
 WORKDIR /home/agent
+# Starts every tool once, so a missing library fails the build.
+RUN set -eu; \
+    HOME=$(mktemp -d); export HOME TMPDIR="$HOME"; \
+    gh --version; kubectl version --client; tofu version; sops --version --disable-version-check; \
+    claude --version; lumo --version; node --version; npm --version; playwright-cli --version; \
+    /opt/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell --no-sandbox --dump-dom 'data:text/html,<p>smoke</p>' | grep -q smoke; \
+    rm -rf "$HOME"
 EXPOSE 2222
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
