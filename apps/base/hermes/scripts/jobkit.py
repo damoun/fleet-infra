@@ -8,6 +8,7 @@ so a failed fetch is reported and never looks like "nothing changed".
 
 import json
 import os
+import sys
 import tempfile
 import urllib.error
 import urllib.request
@@ -125,6 +126,7 @@ def baseline(name, script):
 
 
 def save_state(name, data):
+    sys.stdout.flush()  # a report that cannot be written must not be recorded
     path = HOME / "script-state" / f"{name}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as tmp:

@@ -142,7 +142,6 @@ def main():
             print("\n".join(paths))
     else:
         jobkit.skip_model()
-    print(end="", flush=True)
     jobkit.save_state("engineering", {"items": items, "above": above, "before": state})
 
 
