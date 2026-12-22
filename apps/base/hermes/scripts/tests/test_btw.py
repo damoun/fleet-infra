@@ -295,6 +295,34 @@ class BtwTest(ScriptTest):
         self.sale("121.00", "3")
         self.assertEqual(self.row(self.report(), "3b"), "| 3b | 121 (provisional) |  |")
 
+    def test_the_quarter_starts_at_midnight_in_amsterdam(self):
+        for day, hour in (("2026-09-30", "21:59"), ("2026-09-30", "22:00")):
+            self.sale("121.00", day=day)
+            self.invoices[-1]["attributes"]["created_at"] = f"{day}T{hour}:00.000000Z"
+            self.invoices[-1]["attributes"]["updated_at"] = f"{day}T{hour}:00.000000Z"
+            self.payments[-1]["paidAt"] = f"{day}T{hour}:00+00:00"
+        self.sale("242.00", day="2026-12-31")
+        self.invoices[-1]["attributes"]["created_at"] = "2026-12-31T23:00:00.000000Z"
+        self.payments[-1]["paidAt"] = "2026-12-31T23:00:00+00:00"
+        out = self.report()
+        self.assertEqual(self.row(out, "1a"), "| 1a | 100 | 21 |")
+        self.assertIn("invoice 2 of 2026-10-01", out)
+        self.assertNotIn("invoice 1 of", out)
+        self.assertNotIn("invoice 3 of", out)
+
+    def test_a_mollie_payment_without_an_invoice_is_listed(self):
+        self.payments.append(
+            {
+                "id": "tr_stray",
+                "status": "paid",
+                "paidAt": "2026-10-10T10:00:00+00:00",
+                "amount": eur("5.00"),
+            }
+        )
+        out = self.report()
+        self.assertIn("Mollie tr_stray: paid, no Paymenter invoice.", out)
+        self.assertEqual(self.row(out, "1a"), "| 1a | 0 | 0 |")
+
     def test_pages_and_repeats_are_counted_once(self):
         for _ in range(5):
             self.sale("121.00")
