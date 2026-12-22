@@ -32,7 +32,7 @@ token_of() { cat "$STATE/$1" 2>/dev/null; }
 
 unpublish() {
     token=$(token_of "$1")
-    if valid_token "$token"; then rm -rf "${OUT:?}/${token:?}"; fi
+    if valid_token "$token"; then rm -rf "${OUT:?}/${token:?}" 2>/dev/null; fi
     rm -f "${STATE:?}/${1:?}"
 }
 
@@ -100,7 +100,7 @@ sync_pages() {
     for dir in "$OUT"/*; do
         [ -e "$dir" ] || continue
         orphan=${dir##*/}
-        grep -qxF "$orphan" "$STATE"/* 2>/dev/null || rm -rf "${OUT:?}/${orphan:?}"
+        grep -qxF "$orphan" "$STATE"/* 2>/dev/null || rm -rf "${OUT:?}/${orphan:?}" 2>/dev/null
     done
     for url in "$NOTES"/pub/*.url; do
         name=${url##*/}
