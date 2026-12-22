@@ -248,6 +248,20 @@ class BtwTest(ScriptTest):
         self.purchases(self.hetzner(10, treatment="no_vat", vat="0.00"))
         self.assertNotIn("nil return", self.report())
 
+    def test_a_wrong_vat_id_property_is_called_out(self):
+        self.env["PAYMENTER_VAT_ID_PROPERTY"] = "nowhere"
+        self.users["3"] = {"country": "Germany", "vat_id": "DE123456789"}
+        self.sale("121.00", "3")
+        self.assertIn("EU businesses may have been counted as consumers", self.report())
+
+    def test_no_vat_id_warning_when_the_property_is_used(self):
+        self.users["3"] = {"country": "Germany", "vat_id": "DE123456789"}
+        self.sale("121.00", "3")
+        self.assertNotIn("may have been counted as consumers", self.report())
+
+    def test_credit_notes_are_left_to_a_person(self):
+        self.assertIn("credit or debit notes", self.report())
+
     def test_pages_and_repeats_are_counted_once(self):
         for _ in range(5):
             self.sale("121.00")
