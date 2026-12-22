@@ -14,4 +14,5 @@ resources:
   - mcp-auth-secret.yaml
   - mcp.yaml
   - mcp-auth
+  - mcp-auth-ro
   - netpol.yaml

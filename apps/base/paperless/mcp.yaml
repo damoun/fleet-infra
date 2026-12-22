@@ -1,5 +1,5 @@
 ---
-# Every Paperless call runs as the client's token, which mcp-auth
+# Every Paperless call runs as the client's token, which mcp-auth or mcp-auth-ro
 # adds, so Paperless enforces that user's permissions.
 apiVersion: apps/v1
 kind: Deployment
