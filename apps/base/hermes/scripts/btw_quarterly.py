@@ -78,6 +78,10 @@ def local_date(stamp):
     return datetime.fromisoformat(stamp).astimezone(jobkit.TZ).date()
 
 
+def quarter_of(day):
+    return f"{day.year}-Q{(day.month - 1) // 3 + 1}"
+
+
 def paymenter(path):
     """Every page of a Paymenter admin list, with its included resources."""
     base = jobkit.env("PAYMENTER_URL").rstrip("/")
@@ -143,6 +147,7 @@ def sales():
         result[str(invoice["id"])] = {
             "id": str(invoice["id"]),
             "date": local_date(invoice["attributes"]["created_at"]),
+            "updated": local_date(invoice["attributes"]["updated_at"]),
             "status": invoice["attributes"]["status"],
             "gross": gross,
             "kind": kind,
@@ -237,12 +242,49 @@ def paid_invoice_id(payment):
     return None if value is None else str(value)
 
 
-def reconcile_mollie(result, invoices, months):
+def list_paid_across_quarters(result, invoices, payments, quarter):
+    """Invoices count by their date. List those paid in another quarter, and
+    return the earlier ones paid after their own quarter."""
+    paid_on = {}
+    for payment in payments.values():
+        if payment["status"] == "paid":
+            number, day = paid_invoice_id(payment), local_date(payment["paidAt"])
+            paid_on[number] = max(day, paid_on.get(number, day))
+    late = set()
+    for invoice in sorted(invoices.values(), key=lambda i: int(i["id"])):
+        if invoice["status"] != "paid":
+            continue
+        # Other gateways leave no payment date, only the last change.
+        paid = paid_on.get(invoice["id"], invoice["updated"])
+        dated, settled = quarter_of(invoice["date"]), quarter_of(paid)
+        line = (
+            f"invoice {invoice['id']}, {invoice['gross']:.2f} incl., dated "
+            f"{invoice['date']}, paid {paid}"
+        )
+        if dated < quarter and dated < settled:
+            late.add(invoice["id"])
+        if dated < quarter == settled:
+            result.decide.append(
+                f"{line}: belongs to {dated}, not counted here. If that return "
+                "left it out, enter it as a correction."
+            )
+        elif dated == quarter < settled:
+            result.checks.append(f"{line}: counted here by its date, paid later.")
+        elif settled == quarter < dated:
+            result.checks.append(f"{line}: paid in advance, counted in {dated}.")
+    return late
+
+
+def reconcile_mollie(result, invoices, quarter):
+    months = months_of(quarter)
+
     def in_quarter(stamp):
         return local_date(stamp).strftime("%Y-%m") in months
 
     profile = mollie_profile()
     payments = {p["id"]: p for p in jobkit.mollie("/v2/payments", "payments", **profile)}
+
+    late = list_paid_across_quarters(result, invoices, payments, quarter)
 
     paid = defaultdict(Decimal)
     for payment in payments.values():
@@ -291,6 +333,11 @@ def reconcile_mollie(result, invoices, months):
         invoice = original(refund)
         if refund["status"] != "refunded":
             result.decide.append(f"{label}: still {refund['status']}, not counted.")
+        elif invoice and invoice["id"] in late:
+            result.decide.append(
+                f"{label} on invoice {invoice['id']}, paid after its own "
+                "quarter: only take it off if that sale was declared."
+            )
         elif invoice and invoice["status"] == "paid" and result.add_sale(invoice, -amount, label):
             result.decide.append(
                 f"{label}: taken off for invoice {invoice['id']}. Confirm a credit "
@@ -508,7 +555,7 @@ def main():
     invoices = sales()
     totals = apply_eu_threshold(invoices)
     add_sales(result, invoices, months)
-    reconcile_mollie(result, invoices, months)
+    reconcile_mollie(result, invoices, quarter)
     add_mollie_invoices(result, months)
     if purchases is not None:
         add_purchases(result, purchases, months)
