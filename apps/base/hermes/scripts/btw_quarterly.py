@@ -296,7 +296,11 @@ def reconcile_mollie(result, invoices, quarter):
     for number in sorted({str(paid_invoice_id(p)) for p in this_quarter}):
         invoice = invoices.get(number)
         if invoice is None:
-            ids = [p["id"] for p in this_quarter if str(paid_invoice_id(p)) == number]
+            ids = [
+                jobkit.clean(p["id"])
+                for p in this_quarter
+                if str(paid_invoice_id(p)) == number
+            ]
             result.decide.append(f"Mollie {', '.join(ids)}: paid, no Paymenter invoice.")
         elif invoice["status"] != "paid":
             result.decide.append(
@@ -329,10 +333,10 @@ def reconcile_mollie(result, invoices, quarter):
         if refund["status"] in ("failed", "canceled") or not in_quarter(refund["createdAt"]):
             continue
         amount = Decimal(refund["amount"]["value"])
-        label = f"refund {refund['id']} of {amount:.2f}"
+        label = f"refund {jobkit.clean(refund['id'])} of {amount:.2f}"
         invoice = original(refund)
         if refund["status"] != "refunded":
-            result.decide.append(f"{label}: still {refund['status']}, not counted.")
+            result.decide.append(f"{label}: still {jobkit.clean(refund['status'])}, not counted.")
         elif invoice and invoice["id"] in late:
             result.decide.append(
                 f"{label} on invoice {invoice['id']}, paid after its own "
@@ -350,7 +354,8 @@ def reconcile_mollie(result, invoices, quarter):
         if in_quarter(chargeback["createdAt"]) and not chargeback.get("reversedAt"):
             invoice = original(chargeback)
             result.decide.append(
-                f"chargeback {chargeback['id']} of {chargeback['amount']['value']} on "
+                f"chargeback {jobkit.clean(chargeback['id'])} of "
+                f"{jobkit.clean(chargeback['amount']['value'])} on "
                 f"invoice {invoice['id'] if invoice else 'unknown'}: not taken off."
             )
 
@@ -390,8 +395,9 @@ def add_purchases(result, data, months):
         if missing:
             raise SystemExit(f"purchase file: {missing} missing in {entry}")
         supplier, number = str(entry["supplier"]), str(entry["number"])
-        country, treatment = entry["supplier_country"].upper(), entry["treatment"]
-        label = f"{supplier} {number} of {entry['date']}"
+        country = entry["supplier_country"].upper()
+        treatment = entry["treatment"]
+        label = f"{jobkit.clean(supplier)} {jobkit.clean(number)} of {jobkit.clean(entry['date'])}"
         key = (supplier.casefold(), re.sub(r"\s", "", number).casefold())
         if key in seen:
             result.checks.append(f"{label} is listed twice, counted once.")
@@ -409,14 +415,14 @@ def add_purchases(result, data, months):
                 result.decide.append(f"{label}: no service month, not counted.")
                 continue
         else:
-            month = entry["date"][:7]
+            month = str(entry["date"])[:7]
         for name in monthly:
             service = entry.get("service_month") or month
             if name.casefold() in supplier.casefold() and (name, service) in found:
                 found[name, service] = True
         if month not in months:
             result.decide.append(
-                f"{label}: belongs to {month}, not counted. If it was never "
+                f"{label}: belongs to {jobkit.clean(month)}, not counted. If it was never "
                 "declared, enter it as a correction."
             )
             continue
@@ -426,7 +432,7 @@ def add_purchases(result, data, months):
             net -= amount_of(private, "net")
             vat -= amount_of(private, "vat")
             result.checks.append(
-                f"{label}: left out as private: {private.get('what')}, "
+                f"{label}: left out as private: {jobkit.clean(private.get('what'))}, "
                 f"{amount_of(private, 'net'):.2f}."
             )
 
@@ -442,19 +448,20 @@ def add_purchases(result, data, months):
         elif treatment == "reverse_charge":
             rubriek = "2a" if country == "NL" else "4a"
             result.decide.append(
-                f"{label}: reverse charge from {country} belongs in rubriek {rubriek}, "
+                f"{label}: reverse charge from {jobkit.clean(country)} belongs in rubriek {rubriek}, "
                 f"net {net:.2f}. Not calculated."
             )
         elif treatment == "foreign_vat":
             result.decide.append(
-                f"{label}: charges {country} VAT ({vat:.2f}), which is not deductible "
+                f"{label}: charges {jobkit.clean(country)} VAT ({vat:.2f}), which is not deductible "
                 "here. Not in 4b or 5b: ask for a reverse-charge invoice."
             )
         elif treatment == "no_vat":
             result.checks.append(f"{label}: no VAT, nothing to declare.")
         else:
             result.decide.append(
-                f"{label}: {treatment} from {country} is not understood, not counted."
+                f"{label}: {jobkit.clean(treatment)} from {jobkit.clean(country)} is not "
+                "understood, not counted."
             )
 
     for (supplier, month), present in found.items():
@@ -486,7 +493,7 @@ def add_corrections(result, data, quarter):
                 entry["rubriek"],
                 amount_of(entry, "base"),
                 amount_of(entry, "vat"),
-                f"correction of {earlier}: {entry.get('reason', '')}",
+                f"correction of {earlier}: {jobkit.clean(entry.get('reason', ''), 200)}",
             )
 
 
@@ -535,7 +542,7 @@ def report(result, quarter, totals, purchases, path):
     ):
         if lines:
             print(f"\n## {title}")
-            print("\n".join(f"- {jobkit.clean(line, 300)}" for line in lines))
+            print("\n".join(f"- {line}" for line in lines))
 
 
 def main():
