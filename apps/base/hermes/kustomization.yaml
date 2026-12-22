@@ -59,6 +59,9 @@ configMapGenerator:
   - name: egress-proxy
     files:
       - proxy.yaml=egress-proxy.yaml
+  - name: camofox-tls
+    files:
+      - default.conf=camofox-tls.conf
   - name: obsidian-npm
     files:
       - obsidian/package.json
