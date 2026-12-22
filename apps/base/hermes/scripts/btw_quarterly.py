@@ -506,7 +506,11 @@ def report(result, quarter, totals, purchases, path):
     owed = {r: euros(result.vat[r], ROUND_FLOOR) for r in ("1a", "4b")}
     deductible = euros(result.vat["5b"], ROUND_CEILING)
     year = int(quarter[:4])
-
+    assumed = (
+        f"Assumed: every sale to NL and EU consumers had {RATE}% BTW included, and "
+        "BTW is due on the invoice date of paid invoices. Check Paymenter's tax "
+        "settings and whether you may use the cash system."
+    )
     print(f"# BTW return {quarter}\n")
     print(f"File and pay by {due_date(quarter):%d %B %Y}. Money must have arrived by then.\n")
     if purchases is None:
@@ -526,7 +530,8 @@ def report(result, quarter, totals, purchases, path):
         due = owed["1a"] + owed["4b"]
         print(f"| 5a owed | | {due} |")
         print(f"| To pay (5a - 5b) | | {due - deductible} |")
-        if not any(result.lines.values()):
+        entered = purchases.get("invoices") or purchases.get("corrections")
+        if not (entered or result.decide or any(result.lines.values())):
             print("\nNothing to report: file a nil return, it is still mandatory.")
 
     print(
@@ -537,7 +542,7 @@ def report(result, quarter, totals, purchases, path):
         print("3b also needs an ICP return for the same quarter.")
     for title, lines in (
         ("Checks", result.checks),
-        ("To decide", result.decide),
+        ("To decide", [*result.decide, assumed]),
         *((f"Behind {r}", result.lines[r]) for r in ("1a", "3b", "4b", "5b")),
     ):
         if lines:
@@ -567,11 +572,6 @@ def main():
     if purchases is not None:
         add_purchases(result, purchases, months)
         add_corrections(result, purchases, quarter)
-    result.decide.append(
-        f"Assumed: every sale to NL and EU consumers had {RATE}% BTW included, and "
-        "BTW is due on the invoice date of paid invoices. Check Paymenter's tax "
-        "settings and whether you may use the cash system."
-    )
     report(result, quarter, totals, purchases, path)
 
 

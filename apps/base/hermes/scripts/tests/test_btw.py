@@ -234,8 +234,19 @@ class BtwTest(ScriptTest):
         self.assertIn("paid, no Paymenter invoice.", out)
 
     def test_a_long_outside_name_is_cut(self):
-        self.purchases(self.hetzner("2026-10", supplier="x" * 500))
+        self.purchases(self.hetzner(10, supplier="x" * 500))
         self.assertNotIn("x" * 100, self.report())
+
+    def test_no_nil_return_while_something_is_undecided(self):
+        self.env["BTW_MONTHLY_SUPPLIERS"] = ","
+        self.purchases()
+        self.sale("50.00", status="pending")
+        self.assertNotIn("nil return", self.report())
+
+    def test_no_nil_return_with_a_purchase(self):
+        self.env["BTW_MONTHLY_SUPPLIERS"] = ","
+        self.purchases(self.hetzner(10, treatment="no_vat", vat="0.00"))
+        self.assertNotIn("nil return", self.report())
 
     def test_pages_and_repeats_are_counted_once(self):
         for _ in range(5):
