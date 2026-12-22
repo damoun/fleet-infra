@@ -74,7 +74,9 @@ link() {
     want=$base/$token/$1.html
     if regular "$url" && echo "$want" | cmp -s - "$url"; then return 0; fi
     tmp=$(mktemp "$NOTES/pub/.url.XXXXXX") || return 1
-    echo "$want" >"$tmp" && chmod 0644 "$tmp" && mv -fT "$tmp" "$url" || rm -f "${tmp:?}"
+    echo "$want" >"$tmp" && chmod 0644 "$tmp" && mv -fT "$tmp" "$url" && return 0
+    rm -f "${tmp:?}"
+    return 1
 }
 
 sync_pages() {
