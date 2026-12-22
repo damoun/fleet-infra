@@ -440,7 +440,7 @@ def amount_of(entry, field):
 
 
 def add_purchases(result, data, months):
-    seen, alike = set(), {}
+    counted, alike = {}, {}
     monthly = [s for s in jobkit.env("BTW_MONTHLY_SUPPLIERS", "Hetzner").split(",") if s]
     found = {(supplier, month): False for supplier in monthly for month in months}
     for entry in data.get("invoices", []):
@@ -461,10 +461,6 @@ def add_purchases(result, data, months):
         treatment = entry["treatment"]
         label = f"{jobkit.clean(supplier)} {jobkit.clean(number)} of {jobkit.clean(entry['date'])}"
         key = (supplier.casefold(), re.sub(r"\s", "", number).casefold())
-        if key in seen:
-            result.checks.append(f"{label} is listed twice, counted once.")
-            continue
-        seen.add(key)
         if "mollie" in supplier.casefold():
             result.checks.append(f"{label}: left out, Mollie's invoices come from its API.")
             continue
@@ -497,6 +493,22 @@ def add_purchases(result, data, months):
                 "in EUR at the rate you use."
             )
             continue
+        # Only an entry that is counted can make a later one a duplicate.
+        content = (
+            str(entry["date"]), net, vat, treatment, country,
+            entry.get("service_month"), entry.get("private"),
+        )  # fmt: skip
+        if key in counted:
+            first, first_net = counted[key]
+            if content != first:
+                raise SystemExit(
+                    f"purchase file: {label} is there twice with different content, "
+                    f"net {first_net:.2f} and {amount_of(entry, 'net'):.2f}. Remove the wrong entry, or if "
+                    "both are real (a credit note, a reused number), add its date or "
+                    '"credit" to the number.'
+                )
+            result.checks.append(f"{label} is listed twice, counted once.")
+            continue
         same = (key[1], str(entry["date"]), net)
         if alike.setdefault(same, supplier) != supplier:
             result.decide.append(
@@ -512,11 +524,13 @@ def add_purchases(result, data, months):
             )
 
         if treatment == "dutch_vat" and country == "NL":
+            counted[key] = content, amount_of(entry, "net")
             result.add("5b", net, vat, label)
         elif treatment == "reverse_charge" and country != "NL" and country in EU.values():
             if amount_of(entry, "vat"):
                 result.decide.append(f"{label}: says reverse charge but charges BTW. Not counted.")
                 continue
+            counted[key] = content, amount_of(entry, "net")
             due = cents(net * RATE / 100)
             result.add("4b", net, due, label)
             result.add("5b", net, due, label)
@@ -532,6 +546,7 @@ def add_purchases(result, data, months):
                 "here. Not in 4b or 5b: ask for a reverse-charge invoice."
             )
         elif treatment == "no_vat":
+            counted[key] = content, amount_of(entry, "net")
             result.checks.append(f"{label}: no VAT, nothing to declare.")
         else:
             result.decide.append(
