@@ -44,7 +44,7 @@ publish() {
     if ! valid_token "$token"; then
         token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
         valid_token "$token" || return 1
-        echo "$token" >"$STATE/.new" && mv -f "$STATE/.new" "$STATE/$1" || return 1
+        echo "$token" >"$STATE/.new" && sync && mv -f "$STATE/.new" "$STATE/$1" || return 1
     fi
     dir=$OUT/$token
     mkdir -p "$dir" || return 1
