@@ -99,6 +99,17 @@ class BtwTest(ScriptTest):
             }
         )
 
+    def pay_again(self, invoice, amount, day="2026-11-05"):
+        self.payments.append(
+            {
+                "id": f"tr_{invoice}b",
+                "status": "paid",
+                "paidAt": f"{day}T11:00:00+00:00",
+                "amount": eur(amount),
+                "metadata": {"invoice_id": int(invoice)},
+            }
+        )
+
     def purchases(self, *invoices, corrections=()):
         path = self.home / "btw" / "2026-Q4.json"
         path.parent.mkdir(exist_ok=True)
@@ -321,6 +332,36 @@ class BtwTest(ScriptTest):
         out = self.report()
         self.assertIn("Mollie tr_stray: paid, no Paymenter invoice.", out)
         self.assertEqual(self.row(out, "1a"), "| 1a | 0 | 0 |")
+
+    def test_refunding_a_duplicate_payment_keeps_the_sale(self):
+        number = self.sale("121.00")
+        self.pay_again(number, "121.00")
+        self.refund(number, "121.00")
+        out = self.report()
+        self.assertEqual(self.row(out, "1a"), "| 1a | 100 | 21 |")
+        self.assertIn("paid over the invoice, nothing taken off", out)
+        self.assertNotIn("more than the invoice and not refunded", out)
+
+    def test_refunding_a_duplicate_of_an_earlier_quarter_keeps_this_one(self):
+        number = self.sale("121.00", day="2026-09-05")
+        self.pay_again(number, "121.00", day="2026-09-05")
+        self.refund(number, "121.00")
+        self.sale("242.00")
+        self.assertEqual(self.row(self.report(), "1a"), "| 1a | 200 | 42 |")
+
+    def test_only_the_part_below_the_invoice_is_taken_off(self):
+        number = self.sale("121.00")
+        self.pay_again(number, "60.50")
+        self.refund(number, "121.00")
+        out = self.report()
+        self.assertEqual(self.row(out, "1a"), "| 1a | 50 | 10 |")
+        self.assertIn("60.50 of it taken off", out)
+
+    def test_an_excess_payment_without_a_refund_is_listed(self):
+        number = self.sale("121.00")
+        self.pay_again(number, "121.00")
+        out = self.report()
+        self.assertIn("121.00 more than the invoice and not refunded", out)
 
     def test_pages_and_repeats_are_counted_once(self):
         for _ in range(5):
