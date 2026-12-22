@@ -1,0 +1,525 @@
+"""Figures for the Dutch quarterly BTW return: rubrieken 1a, 3b, 4b and 5b.
+
+    btw_quarterly.py [2026-Q4] [--purchases FILE]
+
+Sales come from Paymenter, refunds and Mollie's own invoices from Mollie, and
+purchase invoices from a JSON file (default: ~/btw/<quarter>.json, or
+BTW_PURCHASES_DIR). Nothing is filed; every doubt is listed for a person.
+
+The purchase file, amounts excluding BTW as strings:
+{"invoices": [{"supplier": "", "number": "", "date": "YYYY-MM-DD",
+   "service_month": "YYYY-MM", "supplier_country": "DE",
+   "treatment": "reverse_charge | dutch_vat | foreign_vat | no_vat",
+   "net": "0.00", "vat": "0.00",
+   "private": [{"what": "", "net": "0.00", "vat": "0.00"}]}],
+ "corrections": [{"quarter": "2026-Q3", "rubriek": "1a | 3b | 4b | 5b",
+   "base": "0.00", "vat": "0.00", "reason": ""}]}
+service_month is required for reverse_charge. In corrections, positive amounts
+add to the rubriek.
+"""
+
+import argparse
+import json
+import re
+from collections import defaultdict
+from datetime import date, datetime, timedelta
+from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, Decimal
+from pathlib import Path
+
+import jobkit
+
+RATE = Decimal(21)
+EU_THRESHOLD = Decimal(10000)
+CORRECTION_LIMIT = Decimal(1000)
+CENT = Decimal("0.01")
+ZERO = Decimal(0)
+
+# Paymenter stores the country's English name.
+EU = {
+    "Austria": "AT", "Belgium": "BE", "Bulgaria": "BG", "Croatia": "HR",
+    "Cyprus": "CY", "Czech Republic": "CZ", "Denmark": "DK", "Estonia": "EE",
+    "Finland": "FI", "France": "FR", "Germany": "DE", "Greece": "GR",
+    "Hungary": "HU", "Ireland": "IE", "Italy": "IT", "Latvia": "LV",
+    "Lithuania": "LT", "Luxembourg": "LU", "Malta": "MT", "Netherlands": "NL",
+    "Poland": "PL", "Portugal": "PT", "Romania": "RO", "Slovakia": "SK",
+    "Slovenia": "SI", "Spain": "ES", "Sweden": "SE",
+}  # fmt: skip
+
+
+def previous_quarter(today):
+    year, quarter = today.year, (today.month - 1) // 3
+    return f"{year}-Q{quarter}" if quarter else f"{year - 1}-Q4"
+
+
+def months_of(quarter):
+    match = re.fullmatch(r"(\d{4})-Q([1-4])", quarter)
+    if not match:
+        raise SystemExit(f"not a quarter: {quarter}")
+    year, number = int(match[1]), int(match[2])
+    return [f"{year}-{month:02}" for month in range(number * 3 - 2, number * 3 + 1)]
+
+
+def due_date(quarter):
+    """Filing and payment: the last day of the month after the quarter."""
+    year, month = map(int, months_of(quarter)[-1].split("-"))
+    after = date(year + month // 12, month % 12 + 1, 28) + timedelta(days=4)
+    return after - timedelta(days=after.day)
+
+
+def cents(amount):
+    return amount.quantize(CENT, ROUND_HALF_UP)
+
+
+def vat_in(gross):
+    return cents(gross * RATE / (100 + RATE))
+
+
+def local_date(stamp):
+    return datetime.fromisoformat(stamp).astimezone(jobkit.TZ).date()
+
+
+def paymenter(path):
+    """Every page of a Paymenter admin list, with its included resources."""
+    base = jobkit.env("PAYMENTER_URL").rstrip("/")
+    items, included, page = {}, {}, 1
+    while True:
+        answer, _ = jobkit.request(
+            f"{base}/api/v1/admin/{path}&per_page=100&page={page}",
+            jobkit.env("PAYMENTER_TOKEN"),
+        )
+        items.update((item["id"], item) for item in answer["data"])
+        for resource in answer.get("included", []):
+            included[resource["type"], resource["id"]] = resource
+        if not answer["links"].get("next") or not answer["data"]:
+            return items.values(), included
+        page += 1
+
+
+def classify(properties):
+    """(kind, country code, VAT ID, why it needs a person)."""
+    country = (properties.get("country") or "").strip()
+    code = EU.get(country) or (country if country in EU.values() else None)
+    vat_id = re.sub(r"[^A-Z0-9]", "", str(
+        properties.get(jobkit.env("PAYMENTER_VAT_ID_PROPERTY", "vat_id")) or ""
+    ).upper())  # fmt: skip
+    if not country:
+        return "unknown", None, vat_id, "no customer country"
+    if not code:
+        return "unknown", jobkit.clean(country), vat_id, "customer outside the EU"
+    if code == "NL":
+        return "nl", code, vat_id, None
+    if not vat_id:
+        return "consumer", code, vat_id, None
+    prefix = "EL" if code == "GR" else code
+    if not re.fullmatch(prefix + r"[A-Z0-9]{2,13}", vat_id):
+        return "unknown", code, vat_id, "VAT ID does not fit the customer's country"
+    return "business", code, vat_id, None
+
+
+def sales():
+    """Every Paymenter invoice with its amount, date and customer class."""
+    users = {
+        str(user["id"]): user.get("meta", {}).get("properties") or {}
+        for user in paymenter("users?include=properties&sort=id")[0]
+    }
+    invoices, included = paymenter("invoices?include=items,user&sort=id")
+    result = {}
+    for invoice in invoices:
+        links = invoice.get("relationships", {})
+        gross, topup = ZERO, False
+        lines = links.get("items", {}).get("data") or []
+        for link in lines:
+            item = included[link["type"], link["id"]]["attributes"]
+            gross += cents(Decimal(str(item["price"])) * item["quantity"])
+            topup = topup or str(item.get("reference_type")).endswith("Credit")
+        user = (links.get("user", {}).get("data") or {}).get("id")
+        kind, country, vat_id, doubt = classify(users.get(str(user), {}))
+        if not lines:
+            kind, doubt = "unknown", "invoice without items"
+        elif topup:
+            kind, doubt = "unknown", "account credit top-up, taxed when bought or spent?"
+        elif invoice["attributes"]["currency_code"] != "EUR":
+            kind, doubt = "unknown", "not in EUR"
+        result[str(invoice["id"])] = {
+            "id": str(invoice["id"]),
+            "date": local_date(invoice["attributes"]["created_at"]),
+            "status": invoice["attributes"]["status"],
+            "gross": gross,
+            "kind": kind,
+            "country": country,
+            "vat_id": vat_id,
+            "doubt": doubt,
+        }
+    return result
+
+
+def apply_eu_threshold(invoices):
+    """Move consumer sales past the yearly threshold to the one-stop shop.
+    Returns the net EU consumer sales per year."""
+    totals = defaultdict(Decimal)
+    for invoice in sorted(invoices.values(), key=lambda i: (i["date"], int(i["id"]))):
+        if invoice["kind"] != "consumer" or invoice["status"] != "paid":
+            continue
+        year = invoice["date"].year
+        totals[year] += invoice["gross"] - vat_in(invoice["gross"])
+        if totals[year - 1] > EU_THRESHOLD or totals[year] > EU_THRESHOLD:
+            invoice["kind"] = "oss"
+    return totals
+
+
+class Return:
+    def __init__(self):
+        self.base = defaultdict(Decimal)
+        self.vat = defaultdict(Decimal)
+        self.lines = defaultdict(list)
+        self.checks = []
+        self.decide = []
+
+    def add(self, rubriek, base, vat, line):
+        self.base[rubriek] += base
+        self.vat[rubriek] += vat
+        self.lines[rubriek].append(f"{line}: {base:.2f}, BTW {vat:.2f}")
+
+    def add_sale(self, invoice, gross, label):
+        """Count a sale, or a refund when gross is negative. False when it
+        belongs to no rubriek."""
+        if invoice["kind"] in ("nl", "consumer"):
+            vat = vat_in(gross)
+            self.add("1a", gross - vat, vat, f"{label} ({invoice['country']})")
+        elif invoice["kind"] == "business":
+            self.add("3b", gross, ZERO, f"{label} ({invoice['vat_id']})")
+        else:
+            return False
+        return True
+
+
+def add_sales(result, invoices, months):
+    for invoice in sorted(invoices.values(), key=lambda i: int(i["id"])):
+        if invoice["date"].strftime("%Y-%m") not in months:
+            continue
+        label = f"invoice {invoice['id']} of {invoice['date']}"
+        amount = f"{label}, {invoice['gross']:.2f} incl."
+        if invoice["status"] == "cancelled" or invoice["status"] == "draft":
+            continue
+        if invoice["status"] != "paid":
+            result.decide.append(
+                f"{amount}: {jobkit.clean(invoice['status'])}, not counted. "
+                "Under the invoice system it is taxable once issued."
+            )
+        elif not result.add_sale(invoice, invoice["gross"], label):
+            why = invoice["doubt"] or (
+                f"EU consumer in {invoice['country']} above the threshold, "
+                "declare through OSS"
+            )
+            result.decide.append(f"{amount}: {why}. Not counted.")
+        elif invoice["kind"] == "business":
+            result.decide.append(
+                f"{label}: counted in 3b and the ICP return. Paymenter's API does "
+                "not show the tax charged: confirm it says BTW verlegd and the "
+                "VAT ID is valid, else it belongs in 1a."
+            )
+
+
+def mollie_profile():
+    # An organisation token must name the profile; an API key must not.
+    profile = jobkit.env("MOLLIE_PROFILE_ID", "")
+    return {"profileId": profile} if profile else {}
+
+
+def paid_invoice_id(payment):
+    metadata = payment.get("metadata")
+    if isinstance(metadata, str):
+        try:
+            metadata = json.loads(metadata)
+        except ValueError:
+            return None
+    value = metadata.get("invoice_id") if isinstance(metadata, dict) else None
+    return None if value is None else str(value)
+
+
+def reconcile_mollie(result, invoices, months):
+    def in_quarter(stamp):
+        return local_date(stamp).strftime("%Y-%m") in months
+
+    profile = mollie_profile()
+    payments = {p["id"]: p for p in jobkit.mollie("/v2/payments", "payments", **profile)}
+
+    paid = defaultdict(Decimal)
+    for payment in payments.values():
+        if payment["status"] == "paid":
+            paid[paid_invoice_id(payment)] += Decimal(payment["amount"]["value"])
+    this_quarter = [
+        p for p in payments.values() if p["status"] == "paid" and in_quarter(p["paidAt"])
+    ]
+    for number in sorted({str(paid_invoice_id(p)) for p in this_quarter}):
+        invoice = invoices.get(number)
+        if invoice is None:
+            ids = [p["id"] for p in this_quarter if str(paid_invoice_id(p)) == number]
+            result.decide.append(f"Mollie {', '.join(ids)}: paid, no Paymenter invoice.")
+        elif invoice["status"] != "paid":
+            result.decide.append(
+                f"invoice {number}: paid in Mollie, {jobkit.clean(invoice['status'])} "
+                "in Paymenter."
+            )
+        elif paid[number] != invoice["gross"]:
+            result.decide.append(
+                f"invoice {number}: Mollie received {paid[number]:.2f}, the invoice "
+                f"is {invoice['gross']:.2f}."
+            )
+    without = [
+        i for i in invoices.values()
+        if i["status"] == "paid" and i["date"].strftime("%Y-%m") in months
+        and i["id"] not in paid
+    ]  # fmt: skip
+    if without:
+        result.checks.append(
+            "Paid without a Mollie payment (credit or another gateway): invoices "
+            + ", ".join(sorted((i["id"] for i in without), key=int))
+        )
+    else:
+        result.checks.append("Every paid invoice of the quarter has a Mollie payment.")
+
+    def original(item):
+        payment = payments.get(item["paymentId"])
+        return invoices.get(paid_invoice_id(payment)) if payment else None
+
+    for refund in jobkit.mollie("/v2/refunds", "refunds", **profile):
+        if refund["status"] in ("failed", "canceled") or not in_quarter(refund["createdAt"]):
+            continue
+        amount = Decimal(refund["amount"]["value"])
+        label = f"refund {refund['id']} of {amount:.2f}"
+        invoice = original(refund)
+        if refund["status"] != "refunded":
+            result.decide.append(f"{label}: still {refund['status']}, not counted.")
+        elif invoice and invoice["status"] == "paid" and result.add_sale(invoice, -amount, label):
+            result.decide.append(
+                f"{label}: taken off for invoice {invoice['id']}. Confirm a credit "
+                "note was issued."
+            )
+        else:
+            result.decide.append(f"{label}: no invoice in 1a or 3b to take it off.")
+
+    for chargeback in jobkit.mollie("/v2/chargebacks", "chargebacks", **profile):
+        if in_quarter(chargeback["createdAt"]) and not chargeback.get("reversedAt"):
+            invoice = original(chargeback)
+            result.decide.append(
+                f"chargeback {chargeback['id']} of {chargeback['amount']['value']} on "
+                f"invoice {invoice['id'] if invoice else 'unknown'}: not taken off."
+            )
+
+
+def add_mollie_invoices(result, months):
+    for invoice in jobkit.mollie("/v2/invoices", "invoices", year=months[0][:4]):
+        if invoice["issuedAt"][:7] not in months:
+            continue
+        label = f"Mollie {jobkit.clean(invoice['reference'])} of {invoice['issuedAt']}"
+        if invoice["vatAmount"]["currency"] != "EUR":
+            result.decide.append(f"{label}: not in EUR, not counted.")
+            continue
+        result.add(
+            "5b",
+            Decimal(invoice["netAmount"]["value"]),
+            Decimal(invoice["vatAmount"]["value"]),
+            label,
+        )
+
+
+def amount_of(entry, field):
+    try:
+        return cents(Decimal(str(entry.get(field, "0"))))
+    except ArithmeticError:
+        raise SystemExit(f"purchase file: {field} is not an amount: {entry}") from None
+
+
+def add_purchases(result, data, months):
+    seen = set()
+    monthly = [s for s in jobkit.env("BTW_MONTHLY_SUPPLIERS", "Hetzner").split(",") if s]
+    found = {(supplier, month): False for supplier in monthly for month in months}
+    for entry in data.get("invoices", []):
+        missing = [
+            f for f in ("supplier", "number", "date", "supplier_country", "treatment", "net", "vat")
+            if f not in entry
+        ]  # fmt: skip
+        if missing:
+            raise SystemExit(f"purchase file: {missing} missing in {entry}")
+        supplier, number = str(entry["supplier"]), str(entry["number"])
+        country, treatment = entry["supplier_country"].upper(), entry["treatment"]
+        label = f"{supplier} {number} of {entry['date']}"
+        key = (supplier.casefold(), re.sub(r"\s", "", number).casefold())
+        if key in seen:
+            result.checks.append(f"{label} is listed twice, counted once.")
+            continue
+        seen.add(key)
+        if "mollie" in supplier.casefold():
+            result.checks.append(f"{label}: left out, Mollie's invoices come from its API.")
+            continue
+
+        # Services from abroad belong to the quarter they were delivered in,
+        # Dutch BTW to the quarter it was charged in.
+        if treatment == "reverse_charge":
+            month = entry.get("service_month")
+            if not month:
+                result.decide.append(f"{label}: no service month, not counted.")
+                continue
+        else:
+            month = entry["date"][:7]
+        for name in monthly:
+            service = entry.get("service_month") or month
+            if name.casefold() in supplier.casefold() and (name, service) in found:
+                found[name, service] = True
+        if month not in months:
+            result.decide.append(
+                f"{label}: belongs to {month}, not counted. If it was never "
+                "declared, enter it as a correction."
+            )
+            continue
+
+        net, vat = amount_of(entry, "net"), amount_of(entry, "vat")
+        for private in entry.get("private", []):
+            net -= amount_of(private, "net")
+            vat -= amount_of(private, "vat")
+            result.checks.append(
+                f"{label}: left out as private: {private.get('what')}, "
+                f"{amount_of(private, 'net'):.2f}."
+            )
+
+        if treatment == "dutch_vat" and country == "NL":
+            result.add("5b", net, vat, label)
+        elif treatment == "reverse_charge" and country != "NL" and country in EU.values():
+            if amount_of(entry, "vat"):
+                result.decide.append(f"{label}: says reverse charge but charges BTW. Not counted.")
+                continue
+            due = cents(net * RATE / 100)
+            result.add("4b", net, due, label)
+            result.add("5b", net, due, label)
+        elif treatment == "reverse_charge":
+            rubriek = "2a" if country == "NL" else "4a"
+            result.decide.append(
+                f"{label}: reverse charge from {country} belongs in rubriek {rubriek}, "
+                f"net {net:.2f}. Not calculated."
+            )
+        elif treatment == "foreign_vat":
+            result.decide.append(
+                f"{label}: charges {country} VAT ({vat:.2f}), which is not deductible "
+                "here. Not in 4b or 5b: ask for a reverse-charge invoice."
+            )
+        elif treatment == "no_vat":
+            result.checks.append(f"{label}: no VAT, nothing to declare.")
+        else:
+            result.decide.append(
+                f"{label}: {treatment} from {country} is not understood, not counted."
+            )
+
+    for (supplier, month), present in found.items():
+        if not present:
+            result.decide.append(f"MISSING: no {supplier} invoice for {month}.")
+
+
+def add_corrections(result, data, quarter):
+    by_quarter = defaultdict(list)
+    for entry in data.get("corrections", []):
+        if entry.get("rubriek") not in ("1a", "3b", "4b", "5b"):
+            raise SystemExit(f"purchase file: unknown rubriek in {entry}")
+        months_of(entry.get("quarter", ""))
+        if entry["quarter"] >= quarter:
+            raise SystemExit(f"purchase file: a correction is for an earlier quarter: {entry}")
+        by_quarter[entry["quarter"]].append(entry)
+    for earlier, entries in sorted(by_quarter.items()):
+        balance = sum(
+            (-1 if e["rubriek"] == "5b" else 1) * amount_of(e, "vat") for e in entries
+        )
+        if abs(balance) > CORRECTION_LIMIT:
+            result.decide.append(
+                f"Correction of {earlier}: {balance:.2f} is over {CORRECTION_LIMIT}. "
+                "File a suppletie; not included here."
+            )
+            continue
+        for entry in entries:
+            result.add(
+                entry["rubriek"],
+                amount_of(entry, "base"),
+                amount_of(entry, "vat"),
+                f"correction of {earlier}: {entry.get('reason', '')}",
+            )
+
+
+def euros(amount, rounding):
+    return int(amount.to_integral_value(rounding))
+
+
+def report(result, quarter, totals, purchases, path):
+    # Whole euros in your favour: down for what you owe, up for what you deduct.
+    owed = {r: euros(result.vat[r], ROUND_FLOOR) for r in ("1a", "4b")}
+    deductible = euros(result.vat["5b"], ROUND_CEILING)
+    year = int(quarter[:4])
+
+    print(f"# BTW return {quarter}\n")
+    print(f"File and pay by {due_date(quarter):%d %B %Y}. Money must have arrived by then.\n")
+    if purchases is None:
+        print(
+            f"PURCHASES NOT ENTERED: 4b and 5b are unknown. Write {path} (format "
+            "at the top of this script) and run it again.\n"
+        )
+    print("| Rubriek | Amount excl. BTW | BTW |\n|---|---|---|")
+    for rubriek in ("1a", "3b", "4b", "5b"):
+        if purchases is None and rubriek in ("4b", "5b"):
+            print(f"| {rubriek} | pending | pending |")
+            continue
+        base = "" if rubriek == "5b" else euros(result.base[rubriek], ROUND_FLOOR)
+        vat = {"3b": "", "5b": deductible}.get(rubriek, owed.get(rubriek))
+        print(f"| {rubriek} | {base} | {vat} |")
+    if purchases is not None:
+        due = owed["1a"] + owed["4b"]
+        print(f"| 5a owed | | {due} |")
+        print(f"| To pay (5a - 5b) | | {due - deductible} |")
+        if not any(result.lines.values()):
+            print("\nNothing to report: file a nil return, it is still mandatory.")
+
+    print(
+        f"\nEU consumer sales excl. BTW: {totals[year]:.2f} in {year}, "
+        f"{totals[year - 1]:.2f} in {year - 1}, threshold {EU_THRESHOLD}."
+    )
+    if result.base["3b"]:
+        print("3b also needs an ICP return for the same quarter.")
+    for title, lines in (
+        ("Checks", result.checks),
+        ("To decide", result.decide),
+        *((f"Behind {r}", result.lines[r]) for r in ("1a", "3b", "4b", "5b")),
+    ):
+        if lines:
+            print(f"\n## {title}")
+            print("\n".join(f"- {jobkit.clean(line, 300)}" for line in lines))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("quarter", nargs="?")
+    parser.add_argument("--purchases", type=Path)
+    args = parser.parse_args()
+    quarter = args.quarter or previous_quarter(jobkit.now())
+    months = months_of(quarter)
+    directory = Path(jobkit.env("BTW_PURCHASES_DIR", str(Path.home() / "btw")))
+    path = args.purchases or directory / f"{quarter}.json"
+    if args.purchases and not path.exists():
+        raise SystemExit(f"{path} does not exist")
+    purchases = json.loads(path.read_text(), parse_float=Decimal) if path.exists() else None
+
+    result = Return()
+    invoices = sales()
+    totals = apply_eu_threshold(invoices)
+    add_sales(result, invoices, months)
+    reconcile_mollie(result, invoices, months)
+    add_mollie_invoices(result, months)
+    if purchases is not None:
+        add_purchases(result, purchases, months)
+        add_corrections(result, purchases, quarter)
+    result.decide.append(
+        f"Assumed: every sale to NL and EU consumers had {RATE}% BTW included, and "
+        "BTW is due on the invoice date of paid invoices. Check Paymenter's tax "
+        "settings and whether you may use the cash system."
+    )
+    report(result, quarter, totals, purchases, path)
+
+
+if __name__ == "__main__":
+    main()
