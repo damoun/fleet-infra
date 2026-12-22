@@ -32,7 +32,8 @@ def failed_runs(repo, since):
         f"/repos/{repo}/actions/runs?per_page=100&created={quote('>=' + since)}",
         "workflow_runs",
     ):
-        if run["status"] != "completed":
+        # A cancelled or skipped run says nothing about the branch.
+        if run["status"] != "completed" or run["conclusion"] in ("cancelled", "skipped"):
             continue
         key = (run["workflow_id"], run["head_branch"])
         if key not in latest or run["created_at"] > latest[key]["created_at"]:
