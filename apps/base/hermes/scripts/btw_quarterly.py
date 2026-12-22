@@ -1,10 +1,10 @@
 """Figures for the Dutch quarterly BTW return: rubrieken 1a, 3b, 4b and 5b.
 
-    btw_quarterly.py [2026-Q4] [--purchases FILE]
+    btw_quarterly.py [2026-Q4]
 
 Sales come from Paymenter, refunds and Mollie's own invoices from Mollie, and
-purchase invoices from a JSON file (default: ~/btw/<quarter>.json, or
-BTW_PURCHASES_DIR). Nothing is filed; every doubt is listed for a person.
+purchase invoices from a JSON file (~/btw/<quarter>.json). Nothing is filed;
+every doubt is listed for a person.
 
 The purchase file, amounts excluding BTW as strings:
 {"invoices": [{"supplier": "", "number": "", "date": "YYYY-MM-DD",
@@ -18,9 +18,9 @@ service_month is required for reverse_charge. In corrections, positive amounts
 add to the rubriek.
 """
 
-import argparse
 import json
 import re
+import sys
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, Decimal
@@ -595,16 +595,9 @@ def report(result, quarter, totals, purchases, path):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("quarter", nargs="?")
-    parser.add_argument("--purchases", type=Path)
-    args = parser.parse_args()
-    quarter = args.quarter or previous_quarter(jobkit.now())
+    quarter = sys.argv[1] if len(sys.argv) > 1 else previous_quarter(jobkit.now())
     months = months_of(quarter)
-    directory = Path(jobkit.env("BTW_PURCHASES_DIR", str(Path.home() / "btw")))
-    path = args.purchases or directory / f"{quarter}.json"
-    if args.purchases and not path.exists():
-        raise SystemExit(f"{path} does not exist")
+    path = Path.home() / "btw" / f"{quarter}.json"
     purchases = json.loads(path.read_text(), parse_float=Decimal) if path.exists() else None
 
     result = Return()
