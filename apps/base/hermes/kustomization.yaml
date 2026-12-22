@@ -60,9 +60,11 @@ configMapGenerator:
       - profile-content.yaml=profiles/content.yaml
       - profile-vexa.yaml=profiles/vexa.yaml
       - profile-vexa-eng.yaml=profiles/vexa-eng.yaml
+      - profile-vexa-fin.yaml=profiles/vexa-fin.yaml
       - profile-ops.yaml=profiles/ops.yaml
       - profile.env=profiles/profile.env
       - vve.env=profiles/vve.env
+      - vexa-fin.env=profiles/vexa-fin.env
       - family.env=profiles/family.env
   - name: hermes-scripts
     files:
