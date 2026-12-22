@@ -301,6 +301,24 @@ def reconcile_mollie(result, invoices, quarter):
 
     late = list_paid_across_quarters(result, invoices, payments, quarter)
 
+    refunds = sorted(
+        (
+            r
+            for r in jobkit.mollie("/v2/refunds", "refunds", **profile)
+            if r["status"] not in ("failed", "canceled")
+        ),
+        key=lambda r: datetime.fromisoformat(r["createdAt"]),
+    )
+
+    def number_of(item):
+        payment = payments.get(item["paymentId"])
+        return paid_invoice_id(payment) if payment else None
+
+    returned = defaultdict(Decimal)
+    for refund in refunds:
+        if refund["status"] == "refunded":
+            returned[number_of(refund)] += Decimal(refund["amount"]["value"])
+
     paid, this_quarter = defaultdict(Decimal), defaultdict(list)
     for payment in payments.values():
         if payment["status"] == "paid":
@@ -317,10 +335,17 @@ def reconcile_mollie(result, invoices, quarter):
                 f"invoice {number}: paid in Mollie, {jobkit.clean(invoice['status'])} "
                 "in Paymenter."
             )
-        elif paid[number] != invoice["gross"]:
+        elif paid[number] < invoice["gross"]:
             result.decide.append(
                 f"invoice {number}: Mollie received {paid[number]:.2f}, the invoice "
                 f"is {invoice['gross']:.2f}."
+            )
+        elif paid[number] - returned[number] > invoice["gross"]:
+            excess = paid[number] - returned[number] - invoice["gross"]
+            result.decide.append(
+                f"invoice {number}: Mollie received {paid[number]:.2f}, the invoice "
+                f"is {invoice['gross']:.2f}: {excess:.2f} more than the invoice and "
+                "not refunded."
             )
     without = [
         i for i in invoices.values()
@@ -336,26 +361,47 @@ def reconcile_mollie(result, invoices, quarter):
         result.checks.append("Every paid invoice of the quarter has a Mollie payment.")
 
     def original(item):
-        payment = payments.get(item["paymentId"])
-        return invoices.get(paid_invoice_id(payment)) if payment else None
+        return invoices.get(number_of(item))
 
-    for refund in jobkit.mollie("/v2/refunds", "refunds", **profile):
-        if refund["status"] in ("failed", "canceled") or not in_quarter(refund["createdAt"]):
-            continue
+    earlier = defaultdict(Decimal)
+    for refund in refunds:
         amount = Decimal(refund["amount"]["value"])
         label = f"refund {jobkit.clean(refund['id'])} of {amount:.2f}"
         invoice = original(refund)
-        if refund["status"] != "refunded":
+        taken = amount
+        if invoice:
+            # Only what leaves less than the invoice reduces the sale: the rest
+            # returns a duplicate or excess payment.
+            created = datetime.fromisoformat(refund["createdAt"])
+            held = sum(
+                Decimal(p["amount"]["value"])
+                for p in payments.values()
+                if p["status"] == "paid"
+                and paid_invoice_id(p) == invoice["id"]
+                and datetime.fromisoformat(p["paidAt"]) <= created
+            ) - earlier[invoice["id"]]
+            earlier[invoice["id"]] += amount
+            gross = invoice["gross"]
+            taken = max(gross - held + amount, ZERO) - max(gross - held, ZERO)
+        if not in_quarter(refund["createdAt"]):
+            continue
+        if invoice and not taken:
+            result.checks.append(
+                f"{label} on invoice {invoice['id']}: returns money paid over the "
+                "invoice, nothing taken off."
+            )
+        elif refund["status"] != "refunded":
             result.decide.append(f"{label}: still {jobkit.clean(refund['status'])}, not counted.")
         elif invoice and invoice["id"] in late:
             result.decide.append(
                 f"{label} on invoice {invoice['id']}, paid after its own "
                 "quarter: only take it off if that sale was declared."
             )
-        elif invoice and invoice["status"] == "paid" and result.add_sale(invoice, -amount, label):
+        elif invoice and invoice["status"] == "paid" and result.add_sale(invoice, -taken, label):
+            part = "" if taken == amount else f", {taken:.2f} of it"
             result.decide.append(
-                f"{label}: taken off for invoice {invoice['id']}. Confirm a credit "
-                "note was issued."
+                f"{label}{part} taken off for invoice {invoice['id']}. Confirm a "
+                "credit note was issued."
             )
         else:
             result.decide.append(f"{label}: no invoice in 1a or 3b to take it off.")
