@@ -418,6 +418,33 @@ class BtwTest(ScriptTest):
         )  # fmt: skip
         self.assertIn("- DE123456789 (correction of 2026-Q3): -50.00", self.report())
 
+    def queued_refund(self, status):
+        number = self.sale("121.00")
+        self.refund(number, "121.00")
+        self.refunds[-1]["status"] = status
+        self.refunds[-1]["createdAt"] = "2026-12-30T10:00:00+00:00"
+
+    def test_a_queued_refund_says_how_to_take_it_off_later(self):
+        self.queued_refund("queued")
+        out = self.report()
+        self.assertEqual(self.row(out, "1a"), "| 1a | 100 | 21 |")
+        self.assertIn("still queued, not counted", out)
+        self.assertIn(
+            '{"quarter": "2026-Q4", "rubriek": "1a", "base": "-100.00", "vat": "-21.00"',
+            out,
+        )
+
+    def test_the_next_quarter_lists_a_refund_that_may_have_been_left_out(self):
+        self.queued_refund("refunded")
+        out = self.report("2027-Q1")
+        self.assertEqual(self.row(out, "1a"), "| 1a | 0 | 0 |")
+        self.assertIn("refund re_1 of 121.00, created in 2026-Q4", out)
+        self.assertIn('"base": "-100.00", "vat": "-21.00"', out)
+
+    def test_a_refund_still_queued_a_quarter_later_is_listed(self):
+        self.queued_refund("pending")
+        self.assertIn("created in 2026-Q4, still pending", self.report("2027-Q1"))
+
     def test_pages_and_repeats_are_counted_once(self):
         for _ in range(5):
             self.sale("121.00")

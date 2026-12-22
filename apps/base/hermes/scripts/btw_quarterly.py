@@ -290,6 +290,25 @@ def list_paid_across_quarters(result, invoices, payments, quarter):
     return late
 
 
+def correction(invoice, taken, quarter, refund):
+    """The purchase file entry that takes a refund off in a later quarter."""
+    if not invoice or invoice["status"] != "paid":
+        return None
+    if invoice["kind"] == "business":
+        rubriek, base, vat = "3b", -taken, ZERO
+    elif invoice["kind"] in ("nl", "consumer"):
+        rubriek, base, vat = "1a", -(taken - vat_in(taken)), -vat_in(taken)
+    else:
+        return None
+    entry = {
+        "quarter": quarter, "rubriek": rubriek, "base": f"{base:.2f}",
+        "vat": f"{vat:.2f}", "reason": f"refund {jobkit.clean(refund['id'])}",
+    }  # fmt: skip
+    if rubriek == "3b":
+        entry["vat_id"] = invoice["vat_id"]
+    return json.dumps(entry)
+
+
 def reconcile_mollie(result, invoices, quarter):
     months = months_of(quarter)
 
@@ -385,7 +404,24 @@ def reconcile_mollie(result, invoices, quarter):
             earlier[invoice["id"]] += amount
             gross = invoice["gross"]
             taken = max(gross - held + amount, ZERO) - max(gross - held, ZERO)
-        if not in_quarter(refund["createdAt"]):
+        made_in = quarter_of(local_date(refund["createdAt"]))
+        if made_in != quarter:
+            # Mollie gives no date of completion, so an earlier report may have
+            # seen this refund still waiting and left it out.
+            year, month = months_of(quarter)[0].split("-")
+            previous = previous_quarter(date(int(year), int(month), 1))
+            if made_in < quarter and refund["status"] != "refunded":
+                result.decide.append(
+                    f"{label}, created in {made_in}, still "
+                    f"{jobkit.clean(refund['status'])}: not counted anywhere yet."
+                )
+            elif made_in == previous and taken:
+                entry = correction(invoice, taken, made_in, refund)
+                if entry:
+                    result.checks.append(
+                        f"{label}, created in {made_in}: if that report listed it as "
+                        f"not counted, add to corrections: {entry}"
+                    )
             continue
         if invoice and not taken:
             result.checks.append(
@@ -393,7 +429,12 @@ def reconcile_mollie(result, invoices, quarter):
                 "invoice, nothing taken off."
             )
         elif refund["status"] != "refunded":
-            result.decide.append(f"{label}: still {jobkit.clean(refund['status'])}, not counted.")
+            entry = correction(invoice, taken, quarter, refund)
+            later = f" Once it is refunded, add to the next return's corrections: {entry}"
+            result.decide.append(
+                f"{label}: still {jobkit.clean(refund['status'])}, not counted."
+                + (later if entry else "")
+            )
         elif invoice and invoice["id"] in late:
             result.decide.append(
                 f"{label} on invoice {invoice['id']}, paid after its own "
