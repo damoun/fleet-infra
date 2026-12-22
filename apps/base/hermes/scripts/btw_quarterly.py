@@ -124,7 +124,7 @@ def classify(properties):
     if not country:
         return "unknown", None, vat_id, "no customer country"
     if not code:
-        return "unknown", jobkit.clean(country), vat_id, "customer outside the EU"
+        return "unknown", None, vat_id, "customer outside the EU"
     if code == "NL":
         return "nl", code, vat_id, None
     if not vat_id:
@@ -221,10 +221,10 @@ def add_sales(result, invoices, months):
     for invoice in sorted(invoices.values(), key=lambda i: int(i["id"])):
         if invoice["date"].strftime("%Y-%m") not in months:
             continue
+        if invoice["status"] in ("cancelled", "draft"):
+            continue
         label = f"invoice {invoice['id']} of {invoice['date']}"
         amount = f"{label}, {invoice['gross']:.2f} incl."
-        if invoice["status"] == "cancelled" or invoice["status"] == "draft":
-            continue
         if invoice["status"] != "paid":
             result.decide.append(
                 f"{amount}: {jobkit.clean(invoice['status'])}, not counted. "
@@ -242,12 +242,6 @@ def add_sales(result, invoices, months):
                 "not show the tax charged: confirm it says BTW verlegd and the "
                 "VAT ID is valid, else it belongs in 1a."
             )
-
-
-def mollie_profile():
-    # An organisation token must name the profile; an API key must not.
-    profile = jobkit.env("MOLLIE_PROFILE_ID", "")
-    return {"profileId": profile} if profile else {}
 
 
 def paid_invoice_id(payment):
@@ -300,26 +294,23 @@ def reconcile_mollie(result, invoices, quarter):
     def in_quarter(stamp):
         return local_date(stamp).strftime("%Y-%m") in months
 
-    profile = mollie_profile()
+    # An organisation token must name the profile; an API key must not.
+    profile_id = jobkit.env("MOLLIE_PROFILE_ID", "")
+    profile = {"profileId": profile_id} if profile_id else {}
     payments = {p["id"]: p for p in jobkit.mollie("/v2/payments", "payments", **profile)}
 
     late = list_paid_across_quarters(result, invoices, payments, quarter)
 
-    paid = defaultdict(Decimal)
+    paid, this_quarter = defaultdict(Decimal), defaultdict(list)
     for payment in payments.values():
         if payment["status"] == "paid":
-            paid[paid_invoice_id(payment)] += Decimal(payment["amount"]["value"])
-    this_quarter = [
-        p for p in payments.values() if p["status"] == "paid" and in_quarter(p["paidAt"])
-    ]
-    for number in sorted({str(paid_invoice_id(p)) for p in this_quarter}):
+            number = paid_invoice_id(payment)
+            paid[number] += Decimal(payment["amount"]["value"])
+            if in_quarter(payment["paidAt"]):
+                this_quarter[number].append(jobkit.clean(payment["id"]))
+    for number, ids in sorted(this_quarter.items(), key=lambda entry: str(entry[0])):
         invoice = invoices.get(number)
         if invoice is None:
-            ids = [
-                jobkit.clean(p["id"])
-                for p in this_quarter
-                if str(paid_invoice_id(p)) == number
-            ]
             result.decide.append(f"Mollie {', '.join(ids)}: paid, no Paymenter invoice.")
         elif invoice["status"] != "paid":
             result.decide.append(
@@ -541,8 +532,12 @@ def euros(amount, rounding):
 
 def report(result, quarter, totals, purchases, path):
     # Whole euros in your favour: down for what you owe, up for what you deduct.
-    owed = {r: euros(result.vat[r], ROUND_FLOOR) for r in ("1a", "4b")}
-    deductible = euros(result.vat["5b"], ROUND_CEILING)
+    vat = {
+        "1a": euros(result.vat["1a"], ROUND_FLOOR),
+        "3b": "",
+        "4b": euros(result.vat["4b"], ROUND_FLOOR),
+        "5b": euros(result.vat["5b"], ROUND_CEILING),
+    }
     year = int(quarter[:4])
     assumed = (
         f"Assumed: every sale to NL and EU consumers had {RATE}% BTW included, and "
@@ -567,14 +562,13 @@ def report(result, quarter, totals, purchases, path):
             print(f"| {rubriek} | pending | pending |")
             continue
         base = "" if rubriek == "5b" else euros(result.base[rubriek], ROUND_FLOOR)
-        vat = {"3b": "", "5b": deductible}.get(rubriek, owed.get(rubriek))
         if rubriek == "3b" and result.unconfirmed:
             base = f"{base} (provisional)"
-        print(f"| {rubriek} | {base} | {vat} |")
+        print(f"| {rubriek} | {base} | {vat[rubriek]} |")
     if purchases is not None:
-        due = owed["1a"] + owed["4b"]
+        due = vat["1a"] + vat["4b"]
         print(f"| 5a owed | | {due} |")
-        print(f"| To pay (5a - 5b) | | {due - deductible} |")
+        print(f"| To pay (5a - 5b) | | {due - vat['5b']} |")
         entered = purchases.get("invoices") or purchases.get("corrections")
         if not (entered or result.decide or any(result.lines.values())):
             print("\nNothing to report: file a nil return, it is still mandatory.")
