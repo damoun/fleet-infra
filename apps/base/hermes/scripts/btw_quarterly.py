@@ -8,7 +8,7 @@ BTW_PURCHASES_DIR). Nothing is filed; every doubt is listed for a person.
 
 The purchase file, amounts excluding BTW as strings:
 {"invoices": [{"supplier": "", "number": "", "date": "YYYY-MM-DD",
-   "service_month": "YYYY-MM", "supplier_country": "DE",
+   "service_month": "YYYY-MM", "supplier_country": "DE", "currency": "EUR",
    "treatment": "reverse_charge | dutch_vat | foreign_vat | no_vat",
    "net": "0.00", "vat": "0.00",
    "private": [{"what": "", "net": "0.00", "vat": "0.00"}]}],
@@ -44,6 +44,19 @@ EU = {
     "Poland": "PL", "Portugal": "PT", "Romania": "RO", "Slovakia": "SK",
     "Slovenia": "SI", "Spain": "ES", "Sweden": "SE",
 }  # fmt: skip
+
+# ISO 3166-1 alpha-2.
+COUNTRIES = frozenset((
+    "AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO "
+    "BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ "
+    "DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP "
+    "GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG "
+    "KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML "
+    "MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE "
+    "PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL "
+    "SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM "
+    "US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW"
+).split())  # fmt: skip
 
 
 def previous_quarter(today):
@@ -387,18 +400,24 @@ def amount_of(entry, field):
 
 
 def add_purchases(result, data, months):
-    seen = set()
+    seen, alike = set(), {}
     monthly = [s for s in jobkit.env("BTW_MONTHLY_SUPPLIERS", "Hetzner").split(",") if s]
     found = {(supplier, month): False for supplier in monthly for month in months}
     for entry in data.get("invoices", []):
         missing = [
-            f for f in ("supplier", "number", "date", "supplier_country", "treatment", "net", "vat")
+            f for f in (
+                "supplier", "number", "date", "supplier_country", "treatment",
+                "currency", "net", "vat",
+            )
             if f not in entry
         ]  # fmt: skip
         if missing:
             raise SystemExit(f"purchase file: {missing} missing in {entry}")
         supplier, number = str(entry["supplier"]), str(entry["number"])
-        country = entry["supplier_country"].upper()
+        country = str(entry["supplier_country"]).upper()
+        country = "GR" if country == "EL" else country
+        if country not in COUNTRIES:
+            raise SystemExit(f"purchase file: not a two-letter country code in {entry}")
         treatment = entry["treatment"]
         label = f"{jobkit.clean(supplier)} {jobkit.clean(number)} of {jobkit.clean(entry['date'])}"
         key = (supplier.casefold(), re.sub(r"\s", "", number).casefold())
@@ -431,6 +450,19 @@ def add_purchases(result, data, months):
             continue
 
         net, vat = amount_of(entry, "net"), amount_of(entry, "vat")
+        currency = str(entry["currency"]).upper()
+        if currency != "EUR":
+            result.decide.append(
+                f"{label}: {net:.2f} {jobkit.clean(currency)}, not counted. Enter it "
+                "in EUR at the rate you use."
+            )
+            continue
+        same = (key[1], str(entry["date"]), net)
+        if alike.setdefault(same, supplier) != supplier:
+            result.decide.append(
+                f"{label}: same number, date and amount as an invoice from "
+                f"{jobkit.clean(alike[same])}. Both counted: check for a duplicate."
+            )
         for private in entry.get("private", []):
             net -= amount_of(private, "net")
             vat -= amount_of(private, "vat")
