@@ -465,6 +465,26 @@ class BtwTest(ScriptTest):
         self.assertEqual(self.row(out, "5b"), "| 5b |  | 21 |")
         self.assertEqual(out.count("chargeback chb_1 of"), 1)
 
+    def test_a_later_mollie_invoice_covering_the_quarter_is_listed(self):
+        for number, issued, period in (
+            ("M-jan", "2027-01-03", "2026-12"),
+            ("M-next", "2027-01-20", "2027-01"),
+        ):
+            self.fees.append(
+                {"id": number, "reference": number, "issuedAt": issued,
+                 "netAmount": eur("100.00"), "vatAmount": eur("21.00"),
+                 "lines": [{"period": period}]}
+            )  # fmt: skip
+        self.purchases()
+        out = self.report()
+        self.assertEqual(self.row(out, "5b"), "| 5b |  | 0 |")
+        self.assertIn("Mollie M-jan of 2027-01-03 covers 2026-12", out)
+        self.assertNotIn("M-next", out)
+
+    def test_the_price_assumption_is_a_check(self):
+        checks = self.report().split("## Checks")[1].split("## To decide")[0]
+        self.assertIn("prices include 21% BTW", checks)
+
     def test_pages_and_repeats_are_counted_once(self):
         for _ in range(5):
             self.sale("121.00")

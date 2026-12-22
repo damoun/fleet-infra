@@ -465,9 +465,23 @@ def reconcile_mollie(result, invoices, quarter):
 
 
 def add_mollie_invoices(result, months):
-    invoices = mollie_by_id("/v2/invoices", "invoices", year=months[0][:4])
+    year, last = map(int, months[-1].split("-"))
+    after = f"{year + last // 12}-{last % 12 + 1:02}"
+    invoices = {}
+    for year in sorted({months[0][:4], after[:4]}):
+        invoices.update(mollie_by_id("/v2/invoices", "invoices", year=year))
     for invoice in invoices.values():
-        if invoice["issuedAt"][:7] not in months:
+        issued = invoice["issuedAt"][:7]
+        if issued == after:
+            periods = {line.get("period") for line in invoice.get("lines") or []}
+            if covered := sorted(periods & set(months)):
+                result.checks.append(
+                    f"Mollie {jobkit.clean(invoice['reference'])} of "
+                    f"{invoice['issuedAt']} covers {', '.join(covered)} (BTW "
+                    f"{jobkit.clean(invoice['vatAmount']['value'])}): not counted "
+                    "here, it counts in the quarter of its date."
+                )
+        if issued not in months:
             continue
         label = f"Mollie {jobkit.clean(invoice['reference'])} of {invoice['issuedAt']}"
         if invoice["vatAmount"]["currency"] != "EUR":
@@ -655,9 +669,8 @@ def report(result, quarter, totals, purchases, path):
     }
     year = int(quarter[:4])
     assumed = (
-        f"Assumed: every sale to NL and EU consumers had {RATE}% BTW included, and "
-        "BTW is due on the invoice date of paid invoices. Check Paymenter's tax "
-        "settings and whether you may use the cash system."
+        "Assumed: BTW is due on the invoice date of paid invoices. Check whether "
+        "you may use the cash system."
     )
     notes = (
         "Paymenter's API does not expose credit or debit notes. Check whether any "
@@ -718,6 +731,10 @@ def main():
     purchases = json.loads(path.read_text(), parse_float=Decimal) if path.exists() else None
 
     result = Return()
+    result.checks.append(
+        f"Assumption, not verified: Paymenter prices include {RATE}% BTW for NL and "
+        "EU consumers. Check Paymenter's tax settings."
+    )
     invoices, has_vat_ids = sales()
     if not has_vat_ids:
         result.checks.insert(
