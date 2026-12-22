@@ -123,11 +123,10 @@ spec:
             - /bin/sh
             - /etc/pages/publish.sh
           env:
+            # The NetBird public endpoint (https://...). No .url file is written
+            # while it is empty.
             - name: PUBLIC_BASE_URL
-              valueFrom:
-                configMapKeyRef:
-                  name: pages-url
-                  key: PUBLIC_BASE_URL
+              value: ""
           securityContext: *securityContext
           resources:
             requests:
