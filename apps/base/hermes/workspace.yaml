@@ -272,6 +272,7 @@ data:
   authorized_keys: |
     ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINlka8szyZWbWBrszlDFv+xccKd0TLgi1A0JyfGDT2aU hermes-gateway
     ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBN0a/p8it7kjUHDJOIcPJYhegEckrfSuJ6m4FYrSBnk5QXaWGM19jSI1CbW6EHQrXjXv86ae9X5sjWpjzX2mmZU= rex@iPhone
+    ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPLKCccCX6diJzyHTAtn5Gja4BJdTieS/8xzbv5VTWqy yubikey
 ---
 # The public half of hermes-workspace-host-key, which Hermes checks.
 apiVersion: v1
@@ -280,4 +281,4 @@ metadata:
   name: hermes-workspace-known-hosts
 data:
   known_hosts: |
-    # [workspace.hermes.svc.cluster.local]:2222 ssh-ed25519 AAAA...
+    [workspace.hermes.svc.cluster.local]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFCj4/fx+wqTWnnHlvOLGF8+mvADuRawIk0cWEOO6h6J
