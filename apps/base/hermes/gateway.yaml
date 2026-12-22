@@ -83,6 +83,7 @@ spec:
               rm -rf plugins/hermex-push
               cp -r /opt/hermex-push plugins/hermex-push
               install -m 0600 /etc/hermes-ssh/id_ed25519 .ssh/id_ed25519
+              # awk 1 ends each file with a newline.
               awk 1 /etc/hermes-ssh/known_hosts /etc/workspace-known-hosts/known_hosts > .ssh/known_hosts
               chmod 0644 .ssh/known_hosts
               # The dashboard reaches Pocket ID directly (public certificate)
@@ -352,11 +353,6 @@ spec:
     - toEndpoints:
         - matchLabels:
             app.kubernetes.io/name: sandbox
-      toPorts:
-        - ports:
-            - port: "2222"
-              protocol: TCP
-    - toEndpoints:
         - matchLabels:
             app.kubernetes.io/name: workspace
       toPorts:
