@@ -1,7 +1,5 @@
-"""Last month's Mollie totals, fees and refunds, from the balance transactions.
-Takes a month (YYYY-MM) when run by hand."""
+"""Last month's Mollie totals, fees and refunds, from the balance transactions."""
 
-import sys
 from collections import defaultdict
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -23,10 +21,7 @@ def money(amount):
 
 
 def main():
-    if len(sys.argv) > 1:
-        month = sys.argv[1]
-    else:
-        month = (jobkit.now().replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
+    month = (jobkit.now().replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
 
     totals = {name: [0, Decimal(0)] for name in dict.fromkeys(ROWS.values())}
     fees = Decimal(0)
