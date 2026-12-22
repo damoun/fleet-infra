@@ -103,7 +103,10 @@ ADD --chmod=755 --checksum=sha256:604d29a6869409106b6a1110bdadcc8b72e8654a5a865d
 COPY --from=playwright /usr/local/bin/node /usr/local/bin/node
 COPY --from=playwright /opt/playwright-cli /opt/playwright-cli
 COPY --from=playwright /opt/ms-playwright /opt/ms-playwright
-RUN ln -s /opt/playwright-cli/node_modules/.bin/playwright-cli /usr/local/bin/playwright-cli
+COPY --from=playwright /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+RUN ln -s /opt/playwright-cli/node_modules/.bin/playwright-cli /usr/local/bin/playwright-cli \
+    && ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 COPY playwright-cli.json /etc/playwright-cli.json
 
 # Updates come with the image. entrypoint.sh hands these on to SSH sessions.
