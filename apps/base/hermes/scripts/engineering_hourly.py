@@ -103,17 +103,10 @@ def server_errors(now):
         "requestSource": "eyeball",
         "clientRequestHTTPHost_in": jobkit.env("CF_HOSTS").split(","),
     }
-    answer, _ = jobkit.request(
-        jobkit.env("CF_API_URL", "https://api.cloudflare.com/client/v4/graphql"),
-        jobkit.env("CF_ANALYTICS_TOKEN"),
-        {"query": QUERY, "variables": {"zone": jobkit.env("CF_ZONE_ID"), "filter": filters}},
-    )
-    zones = not answer.get("errors") and answer["data"]["viewer"]["zones"]
-    if not zones:
-        raise SystemExit(f"Cloudflare query failed: {answer.get('errors') or 'no zone'}")
-    total = sum(group["count"] for group in zones[0]["total"])
+    zone = jobkit.cloudflare(QUERY, filter=filters)
+    total = sum(group["count"] for group in zone["total"])
     lines = []
-    for group in zones[0]["paths"]:
+    for group in zone["paths"]:
         where = group["dimensions"]
         # Origin status 0 means Cloudflare answered itself.
         lines.append(

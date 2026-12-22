@@ -55,22 +55,8 @@ def traffic(start, end):
         "requestSource": "eyeball",
         "clientRequestHTTPHost_in": jobkit.env("CF_HOSTS").split(","),
     }
-    answer, _ = jobkit.request(
-        jobkit.env("CF_API_URL", "https://api.cloudflare.com/client/v4/graphql"),
-        jobkit.env("CF_ANALYTICS_TOKEN"),
-        {
-            "query": QUERY,
-            "variables": {
-                "zone": jobkit.env("CF_ZONE_ID"),
-                "filter": filters,
-                "pages": {**filters, "edgeResponseContentTypeName": "html"},
-            },
-        },
-    )
-    zones = not answer.get("errors") and answer["data"]["viewer"]["zones"]
-    if not zones:
-        raise SystemExit(f"Cloudflare query failed: {answer.get('errors') or 'no zone'}")
-    zone = zones[0]
+    pages = {**filters, "edgeResponseContentTypeName": "html"}
+    zone = jobkit.cloudflare(QUERY, filter=filters, pages=pages)
     visits = sum(group["sum"]["visits"] for group in zone["total"])
     top = {
         key: [(group["dimensions"]["name"], group["sum"]["visits"]) for group in zone[key]]
