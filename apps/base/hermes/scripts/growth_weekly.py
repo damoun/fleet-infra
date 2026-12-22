@@ -11,6 +11,7 @@ import jobkit
 # Search Console data is complete after about three days.
 LAG_DAYS = 3
 TOP = 5
+MIN_CHANGE_PCT = 10
 
 
 def search(start, end, dimensions):
@@ -79,11 +80,11 @@ def week(end):
     return totals, top
 
 
-def changed(now, before, percent):
+def changed(now, before):
     if abs(Decimal(now["position"]) - Decimal(before["position"])) >= 1:
         return True
     return any(
-        abs(now[key] - before[key]) * 100 >= percent * max(before[key], 1)
+        abs(now[key] - before[key]) * 100 >= MIN_CHANGE_PCT * max(before[key], 1)
         for key in ("clicks", "impressions", "visits")
     )
 
@@ -92,9 +93,8 @@ def main():
     state = jobkit.baseline("growth", __file__)
     end = jobkit.now().date() - timedelta(days=LAG_DAYS)
     totals, top = week(end)
-    percent = int(jobkit.env("GROWTH_MIN_CHANGE_PCT", "10"))
-    if state and not changed(totals, state["totals"], percent):
-        print(f"Little changed: under {percent}% since the report of {state['end']}.")
+    if state and not changed(totals, state["totals"]):
+        print(f"Little changed: under {MIN_CHANGE_PCT}% since the report of {state['end']}.")
         jobkit.skip_model()
         return
 
