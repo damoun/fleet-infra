@@ -5,6 +5,10 @@
 set -u
 
 idle=${SANDBOX_IDLE_SECONDS:-1800}
+if [ "$idle" = 0 ]; then
+	echo "sandbox: idle wipe disabled"
+	exit 0
+fi
 interval=${SANDBOX_IDLE_CHECK_SECONDS:-60}
 last=$(date +%s)
 wiped=0
