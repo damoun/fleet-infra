@@ -171,9 +171,22 @@ spec:
                 secretKeyRef:
                   name: hermes-webhook
                   key: WEBHOOK_SECRET
+            # The default profile's only: named profiles read their own .env,
+            # so /p/<profile>/ refuses this key.
+            - name: API_SERVER_ENABLED
+              value: "true"
+            - name: API_SERVER_HOST
+              value: 0.0.0.0
+            - name: API_SERVER_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: hermes-api-server
+                  key: API_SERVER_KEY
           ports:
             - name: webhook
               containerPort: 8644
+            - name: api
+              containerPort: 8642
           securityContext: *securityContext
           resources:
             requests:
@@ -307,6 +320,8 @@ spec:
       toPorts:
         - ports:
             - port: "9119"
+              protocol: TCP
+            - port: "8642"
               protocol: TCP
     - fromEndpoints:
         - matchLabels:
@@ -449,3 +464,15 @@ spec:
     - name: webhook
       port: 8644
       targetPort: webhook
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hermes-api
+spec:
+  selector:
+    app.kubernetes.io/name: hermes
+  ports:
+    - name: api
+      port: 8642
+      targetPort: api
