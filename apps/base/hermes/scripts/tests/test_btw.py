@@ -406,7 +406,7 @@ class BtwTest(ScriptTest):
         self.assertIn("HTTP 500", self.run_script("btw_quarterly.py", code=1))
 
     def test_reminder_until_marked_filed(self):
-        self.now = self.env["JOBS_NOW"] = "2027-01-20T09:00:00+01:00"
+        self.env["JOBS_NOW"] = "2027-01-20T09:00:00+01:00"
         self.assertIn("BTW 2026-Q4 is not marked", self.run_script("btw_remind.py"))
         memories = self.home / "memories"
         memories.mkdir()

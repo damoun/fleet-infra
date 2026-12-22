@@ -26,13 +26,9 @@ class Handler(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(length)) if length else None
         query = {key: values[0] for key, values in parse_qs(url.query).items()}
         self.server.requests.append((self.command, url.path, query, body))
-        status, payload, headers = 404, {"error": "no route"}, {}
-        for prefix, route in self.server.routes.items():
-            if url.path == prefix:
-                result = route(query, body)
-                status, payload, headers = (
-                    result if isinstance(result, tuple) else (200, result, {})
-                )
+        route = self.server.routes.get(url.path, lambda query, body: (404, {}, {}))
+        result = route(query, body)
+        status, payload, headers = result if isinstance(result, tuple) else (200, result, {})
         data = json.dumps(payload).encode()
         self.send_response(status)
         for name, value in headers.items():
@@ -49,7 +45,8 @@ class ScriptTest(unittest.TestCase):
 
     def setUp(self):
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.server.routes, self.server.requests = {}, []
+        self.routes = self.server.routes = {}
+        self.server.requests = []
         threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
@@ -64,10 +61,6 @@ class ScriptTest(unittest.TestCase):
             "HOME": str(self.home),
             "JOBS_NOW": self.now,
         }
-
-    @property
-    def routes(self):
-        return self.server.routes
 
     def run_script(self, name, *args, code=0):
         done = subprocess.run(

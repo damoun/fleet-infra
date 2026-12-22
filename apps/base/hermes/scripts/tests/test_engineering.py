@@ -57,11 +57,7 @@ class EngineeringTest(ScriptTest):
         self.errors = 0
         self.routes.update(
             {
-                "/orgs/acme/repos": lambda q, b: (
-                    200,
-                    [{"full_name": "acme/site", "archived": False}],
-                    {},
-                ),
+                "/orgs/acme/repos": lambda q, b: [{"full_name": "acme/site", "archived": False}],
                 "/repos/acme/site/actions/runs": lambda q, b: {"workflow_runs": self.runs},
                 "/search/issues": self.search,
                 "/cf": lambda q, b: cloudflare(self.errors),
@@ -159,7 +155,7 @@ class EngineeringTest(ScriptTest):
         self.assertIn("nope", self.run_script("engineering_hourly.py", code=1))
 
     def test_no_repository_is_a_failure(self):
-        self.routes["/orgs/acme/repos"] = lambda q, b: (200, [], {})
+        self.routes["/orgs/acme/repos"] = lambda q, b: []
         self.run_script("engineering_hourly.py", code=1)
 
     def test_titles_cannot_mention_a_bot_or_break_lines(self):
