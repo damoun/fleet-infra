@@ -11,9 +11,9 @@ spec:
     requests:
       storage: 1Gi
 ---
-# The volume has four parts: notes (the writer's), home (a second writer's, never
-# published), out (published copies) and state (name-to-token map). Each writer
-# mounts only its own part.
+# Two writers that cannot see each other: notes, and home for the bots that
+# handle personal data. Each has a priv and a pub folder, its own published
+# copies (out) and its own name-to-token map (state).
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -48,9 +48,12 @@ spec:
             - -p
             - /vol/notes/priv
             - /vol/notes/pub
-            - /vol/home
+            - /vol/home/priv
+            - /vol/home/pub
             - /vol/out
             - /vol/state
+            - /vol/home-out
+            - /vol/home-state
           securityContext: &securityContext
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -139,8 +142,12 @@ spec:
               subPath: home
               readOnly: true
             - name: data
-              mountPath: /out
+              mountPath: /published/notes
               subPath: out
+              readOnly: true
+            - name: data
+              mountPath: /published/home
+              subPath: home-out
               readOnly: true
             - name: nginx-tmp
               mountPath: /tmp
@@ -149,13 +156,13 @@ spec:
           command:
             - /bin/sh
             - /etc/pages/publish.sh
-          env:
+          env: &publisherEnv
             # The NetBird public endpoint (https://...). No .url file is written
             # while it is empty.
             - name: PUBLIC_BASE_URL
               value: ""
           securityContext: *securityContext
-          resources:
+          resources: &publisherResources
             requests:
               cpu: 5m
               memory: 8Mi
@@ -174,6 +181,27 @@ spec:
             - name: data
               mountPath: /state
               subPath: state
+        - name: publisher-home
+          image: *nginx
+          command:
+            - /bin/sh
+            - /etc/pages/publish.sh
+          env: *publisherEnv
+          securityContext: *securityContext
+          resources: *publisherResources
+          volumeMounts:
+            - name: config
+              mountPath: /etc/pages
+              readOnly: true
+            - name: data
+              mountPath: /notes
+              subPath: home
+            - name: data
+              mountPath: /out
+              subPath: home-out
+            - name: data
+              mountPath: /state
+              subPath: home-state
       volumes:
         - name: data
           persistentVolumeClaim:
