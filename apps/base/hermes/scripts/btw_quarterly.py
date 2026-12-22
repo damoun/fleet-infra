@@ -516,6 +516,8 @@ def add_purchases(result, data, months):
                 f"{jobkit.clean(alike[same])}. Both counted: check for a duplicate."
             )
         for private in entry.get("private", []):
+            if "net" not in private or "vat" not in private:
+                raise SystemExit(f"purchase file: a private line needs net and vat: {entry}")
             net -= amount_of(private, "net")
             vat -= amount_of(private, "vat")
             result.checks.append(

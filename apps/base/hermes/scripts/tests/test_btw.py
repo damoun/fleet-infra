@@ -391,6 +391,12 @@ class BtwTest(ScriptTest):
         self.assertEqual(self.row(out, "4b"), "| 4b | 100 | 21 |")
         self.assertIn("counted once", out)
 
+    def test_a_private_line_needs_its_btw(self):
+        line = {"what": "Screen", "net": "100.00"}
+        entry = self.hetzner(10, treatment="dutch_vat", supplier_country="NL", vat="21.00")
+        self.purchases({**entry, "private": [line]})
+        self.assertIn("private line", self.run_script("btw_quarterly.py", code=1))
+
     def test_pages_and_repeats_are_counted_once(self):
         for _ in range(5):
             self.sale("121.00")
