@@ -480,6 +480,7 @@
       "matchDepNames": [
         "christiaangoossens/hass-oidc-auth",
         "@anthropic-ai/claude-code",
+        "@playwright/cli",
         "cli/cli",
         "getsops/sops",
         "lumo-code",

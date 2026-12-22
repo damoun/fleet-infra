@@ -11,11 +11,21 @@ elif [ ! -f "$key" ]; then
 	ssh-keygen -q -t ed25519 -N '' -f "$key"
 fi
 
+/usr/local/bin/trust-egress-ca.sh
+
+# Chromium's proxy comes from the Playwright CLI, not from HTTPS_PROXY.
+if [ -n "${HTTPS_PROXY:-}" ]; then
+	export PLAYWRIGHT_MCP_PROXY_SERVER="$HTTPS_PROXY"
+	export PLAYWRIGHT_MCP_PROXY_BYPASS="${NO_PROXY:-}"
+fi
+
 # Hand the image's settings and the listed container env vars (proxy, CA,
 # dummy tokens) to SSH sessions.
 # sshd keeps only the first SetEnv line, so all pairs go on one.
 pairs=""
-for name in DISABLE_UPDATES LUMO_NO_UPDATE_CHECK ${SSH_SETENV:-}; do
+for name in DISABLE_UPDATES LUMO_NO_UPDATE_CHECK NO_UPDATE_NOTIFIER PLAYWRIGHT_BROWSERS_PATH \
+	PLAYWRIGHT_MCP_CONFIG PLAYWRIGHT_MCP_PROXY_SERVER PLAYWRIGHT_MCP_PROXY_BYPASS \
+	${SSH_SETENV:-}; do
 	case "$name" in *[!A-Za-z0-9_]*) continue ;; esac
 	eval "value=\${$name:-}"
 	if [ -n "$value" ]; then

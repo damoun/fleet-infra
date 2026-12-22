@@ -1,3 +1,5 @@
+FROM docker.io/library/node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS node
+
 # Release binaries, checksum-pinned. Renovate bumps a version but not its
 # checksum, so update both by hand.
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS tools
@@ -22,6 +24,20 @@ RUN set -eu; \
     tar -xzf /tmp/tofu.tar.gz -C /out tofu; \
     tar -xzf /tmp/lumo.tar.gz -C /out lumo
 
+# Playwright CLI and the headless Chromium its lockfile selects. Playwright does
+# not verify the browser download, so the build compares the unpacked tree with a
+# pinned hash. A new @playwright/cli means a new hash: take it from the failure.
+FROM node AS playwright
+WORKDIR /opt/playwright-cli
+COPY package.json package-lock.json ./
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
+ARG BROWSERS_TREE_SHA256=1e9ee0e3d7ee9052c03c362c932571902735369d2931e3a6bded498b2c047afe
+RUN set -eu; \
+    npm ci --omit=dev --ignore-scripts --no-audit --no-fund; \
+    node_modules/.bin/playwright-core install --only-shell chromium; \
+    got=$(cd /opt/ms-playwright && find chromium_headless_shell-* ffmpeg-* -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1); \
+    test "$got" = "$BROWSERS_TREE_SHA256" || { echo "Browser tree hash is $got" >&2; exit 1; }
+
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
 RUN apt-get update \
@@ -30,9 +46,32 @@ RUN apt-get update \
         bash \
         ca-certificates \
         curl \
+        fonts-liberation \
         git \
         jq \
         less \
+        libasound2t64 \
+        libatk-bridge2.0-0t64 \
+        libatk1.0-0t64 \
+        libatspi2.0-0t64 \
+        libcairo2 \
+        libcups2t64 \
+        libdbus-1-3 \
+        libdrm2 \
+        libgbm1 \
+        libglib2.0-0t64 \
+        libnspr4 \
+        libnss3 \
+        libnss3-tools \
+        libpango-1.0-0 \
+        libx11-6 \
+        libxcb1 \
+        libxcomposite1 \
+        libxdamage1 \
+        libxext6 \
+        libxfixes3 \
+        libxkbcommon0 \
+        libxrandr2 \
         openssh-server \
         procps \
         python3 \
@@ -63,13 +102,23 @@ COPY --from=tools /out/ /usr/local/bin/
 ARG CLAUDE_CODE_VERSION=2.1.323
 ADD --chmod=755 --checksum=sha256:604d29a6869409106b6a1110bdadcc8b72e8654a5a865d23258f938a696e348e https://downloads.claude.ai/claude-code-releases/${CLAUDE_CODE_VERSION}/linux-x64/claude /usr/local/bin/claude
 
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=playwright /opt/playwright-cli /opt/playwright-cli
+COPY --from=playwright /opt/ms-playwright /opt/ms-playwright
+RUN ln -s /opt/playwright-cli/node_modules/.bin/playwright-cli /usr/local/bin/playwright-cli
+COPY playwright-cli.json /etc/playwright-cli.json
+
 # Updates come with the image. entrypoint.sh hands these on to SSH sessions.
 ENV DISABLE_UPDATES=1 \
-    LUMO_NO_UPDATE_CHECK=1
+    LUMO_NO_UPDATE_CHECK=1 \
+    NO_UPDATE_NOTIFIER=1 \
+    PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright \
+    PLAYWRIGHT_MCP_CONFIG=/etc/playwright-cli.json
 
 COPY sshd_config /etc/ssh/sshd_config
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY idle-wipe.sh /usr/local/bin/idle-wipe.sh
+COPY trust-egress-ca.sh /usr/local/bin/trust-egress-ca.sh
 
 USER 10001
 WORKDIR /home/agent
