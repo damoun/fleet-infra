@@ -1,0 +1,38 @@
+---
+# Private pages through the Gateway, published pages from the NetBird routers,
+# the MCP server from Hermes. Nothing goes out, not even DNS.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: pages
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: pages
+  ingress:
+    - fromEntities:
+        - ingress
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: netbird
+            app.kubernetes.io/name: rtr
+      toPorts:
+        - ports:
+            - port: "8081"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: hermes
+            app.kubernetes.io/name: hermes
+      toPorts:
+        - ports:
+            - port: "8000"
+              protocol: TCP
+  # Deny also overrides the cluster baseline's DNS and kube-apiserver allows.
+  egressDeny:
+    - toEntities:
+        - all
