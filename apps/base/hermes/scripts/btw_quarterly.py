@@ -2,9 +2,9 @@
 
     btw_quarterly.py [2026-Q4]
 
-Sales come from Paymenter, refunds and Mollie's own invoices from Mollie, and
-purchase invoices from a JSON file (~/btw/<quarter>.json). Nothing is filed;
-every doubt is listed for a person.
+Sales come from Paymenter, refunds from Mollie, and purchase invoices, Mollie's
+own included, from a JSON file (~/btw/<quarter>.json). Nothing is filed; every
+doubt is listed for a person.
 
 The purchase file, amounts excluding BTW as strings:
 {"invoices": [{"supplier": "", "number": "", "date": "YYYY-MM-DD",
@@ -322,7 +322,7 @@ def reconcile_mollie(result, invoices, quarter):
     def in_quarter(stamp):
         return local_date(stamp).strftime("%Y-%m") in months
 
-    # An organisation token must name the profile; an API key must not.
+    # Only a token for the whole organisation must name the profile.
     profile_id = jobkit.env("MOLLIE_PROFILE_ID", "")
     profile = {"profileId": profile_id} if profile_id else {}
     payments = mollie_by_id("/v2/payments", "payments", **profile)
@@ -498,45 +498,6 @@ def add_other_refunds(result, data, invoices, in_mollie, months):
         result.decide.append(f"{label}: {why}, not taken off.")
 
 
-def add_mollie_invoices(result, months, had_payments):
-    """Whether Mollie has an invoice of its own fees in the quarter."""
-    year, last = map(int, months[-1].split("-"))
-    after = f"{year + last // 12}-{last % 12 + 1:02}"
-    invoices = {}
-    for year in sorted({months[0][:4], after[:4]}):
-        invoices.update(mollie_by_id("/v2/invoices", "invoices", year=year))
-    for invoice in invoices.values():
-        issued = invoice["issuedAt"][:7]
-        if issued == after:
-            periods = {line.get("period") for line in invoice.get("lines") or []}
-            if covered := sorted(periods & set(months)):
-                result.checks.append(
-                    f"Mollie {jobkit.clean(invoice['reference'])} of "
-                    f"{invoice['issuedAt']} covers {', '.join(covered)} (BTW "
-                    f"{jobkit.clean(invoice['vatAmount']['value'])}): not counted "
-                    "here, it counts in the quarter of its date."
-                )
-        if issued not in months:
-            continue
-        label = f"Mollie {jobkit.clean(invoice['reference'])} of {invoice['issuedAt']}"
-        if invoice["vatAmount"]["currency"] != "EUR":
-            result.decide.append(f"{label}: not in EUR, not counted.")
-            continue
-        result.add(
-            "5b",
-            Decimal(invoice["netAmount"]["value"]),
-            Decimal(invoice["vatAmount"]["value"]),
-            label,
-        )
-    found = any(i["issuedAt"][:7] in months for i in invoices.values())
-    if had_payments and not found:
-        result.decide.append(
-            "Mollie took payments but its API has no invoice for its own fees. Any "
-            "BTW on those fees is only in 5b if the purchase file has the invoice."
-        )
-    return found
-
-
 def amount_of(entry, field):
     try:
         return cents(Decimal(str(entry.get(field, "0"))))
@@ -544,7 +505,7 @@ def amount_of(entry, field):
         raise SystemExit(f"purchase file: {field} is not an amount: {entry}") from None
 
 
-def add_purchases(result, data, months, mollie_invoiced):
+def add_purchases(result, data, months):
     counted, alike = {}, {}
     monthly = [s for s in jobkit.env("BTW_MONTHLY_SUPPLIERS", "Hetzner").split(",") if s]
     found = {(supplier, month): False for supplier in monthly for month in months}
@@ -566,9 +527,6 @@ def add_purchases(result, data, months, mollie_invoiced):
         treatment = entry["treatment"]
         label = f"{jobkit.clean(supplier)} {jobkit.clean(number)} of {jobkit.clean(entry['date'])}"
         key = (supplier.casefold(), re.sub(r"\s", "", number).casefold())
-        if mollie_invoiced and "mollie" in supplier.casefold():
-            result.checks.append(f"{label}: left out, Mollie's invoices come from its API.")
-            continue
 
         # Services from abroad belong to the quarter they were delivered in,
         # Dutch BTW to the quarter it was charged in.
@@ -792,10 +750,18 @@ def main():
     totals = apply_eu_threshold(invoices)
     add_sales(result, invoices, months)
     had_payments, in_mollie = reconcile_mollie(result, invoices, quarter)
-    mollie_invoiced = add_mollie_invoices(result, months, had_payments)
+    if had_payments and not any(
+        "mollie" in str(entry.get("supplier")).casefold()
+        and str(entry.get("date"))[:7] in months
+        for entry in (purchases or {}).get("invoices", [])
+    ):
+        result.decide.append(
+            "Mollie took payments, but the purchase file has no Mollie invoice of "
+            "this quarter. Without it, the BTW on Mollie's fees is not in 5b."
+        )
     if purchases is not None:
         add_other_refunds(result, purchases, invoices, in_mollie, months)
-        add_purchases(result, purchases, months, mollie_invoiced)
+        add_purchases(result, purchases, months)
         add_corrections(result, purchases, quarter)
     report(result, quarter, totals, purchases, path)
 

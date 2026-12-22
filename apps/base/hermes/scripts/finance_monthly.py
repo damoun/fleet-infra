@@ -1,63 +1,43 @@
-"""Last month's Mollie totals, fees and refunds, from the balance transactions."""
+"""Last month's Mollie payments, refunds and chargebacks. Mollie's fees are not
+here: they need a token for the whole organisation."""
 
-from collections import defaultdict
 from datetime import datetime, timedelta
 from decimal import Decimal
 
 import jobkit
 
-ROWS = {
-    "payment": "Payments",
-    "capture": "Payments",
-    "refund": "Refunds",
-    "returned-refund": "Refunds",
-    "chargeback": "Chargebacks",
-    "chargeback-reversal": "Chargebacks",
-}
-
-
-def money(amount):
-    return Decimal(amount["value"]) if amount else Decimal(0)
-
 
 def main():
     month = (jobkit.now().replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
 
-    totals = {name: [0, Decimal(0)] for name in dict.fromkeys(ROWS.values())}
-    fees = Decimal(0)
-    other = defaultdict(Decimal)
-    currencies, seen = set(), set()
-    # The list has no date filter and no documented order, so read all of it.
-    for item in jobkit.mollie("/v2/balances/primary/transactions", "balance_transactions"):
-        created = datetime.fromisoformat(item["createdAt"]).astimezone(jobkit.TZ)
-        if item["id"] in seen or created.strftime("%Y-%m") != month:
-            continue
-        seen.add(item["id"])
-        currencies.add(item["resultAmount"]["currency"])
-        if item["type"].endswith("-fee"):
-            fees += money(item["resultAmount"])
-            continue
-        fees += money(item.get("deductions"))
-        if item["type"] in ROWS:
-            row = totals[ROWS[item["type"]]]
-            row[0] += 1
-            row[1] += money(item["initialAmount"])
-        else:
-            other[item["type"]] += money(item["resultAmount"])
+    def rows(kind, stamp):
+        """The month's items by ID: a list can repeat one across pages."""
+        return {
+            item["id"]: item
+            for item in jobkit.mollie(f"/v2/{kind}", kind)
+            if item.get(stamp)
+            and datetime.fromisoformat(item[stamp]).astimezone(jobkit.TZ).strftime("%Y-%m") == month
+        }.values()
+
+    refunds = rows("refunds", "createdAt")
+    table = (
+        ("Payments", 1, rows("payments", "paidAt")),
+        ("Refunds", -1, [r for r in refunds if r["status"] not in ("failed", "canceled")]),
+        ("Chargebacks", -1, rows("chargebacks", "createdAt")),
+    )
+    currencies = {item["amount"]["currency"] for _, _, items in table for item in items}
     if len(currencies) > 1:
-        raise SystemExit(f"mixed currencies on one balance: {sorted(currencies)}")
+        raise SystemExit(f"mixed currencies: {sorted(currencies)}")
 
     print(f"Mollie {month} ({next(iter(currencies), 'EUR')})\n")
     print("| | Count | Amount |\n|---|---|---|")
-    for name, (count, amount) in totals.items():
-        print(f"| {name} | {count} | {amount:.2f} |")
-    print(f"| Fees | | {fees:.2f} |")
-    print(f"| Net | | {sum(row[1] for row in totals.values()) + fees:.2f} |")
-    print("\nMollie only: PayPal payments are not in these figures.")
-    if other:
-        print("\nOther balance movements:")
-        for kind, amount in sorted(other.items()):
-            print(f"- {jobkit.clean(kind)}: {amount:.2f}")
+    net = Decimal(0)
+    for name, sign, items in table:
+        amount = sum((sign * Decimal(i["amount"]["value"]) for i in items), Decimal(0))
+        net += amount
+        print(f"| {name} | {len(items)} | {amount:.2f} |")
+    print(f"| Net | | {net:.2f} |")
+    print("\nBefore Mollie's fees. PayPal payments are not in these figures.")
 
 
 if __name__ == "__main__":

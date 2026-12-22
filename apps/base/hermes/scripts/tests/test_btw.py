@@ -17,7 +17,7 @@ class BtwTest(ScriptTest):
         )
         self.users = {"1": {"country": "Netherlands"}}
         self.invoices, self.items = [], []
-        self.payments, self.refunds, self.chargebacks, self.fees = [], [], [], []
+        self.payments, self.refunds, self.chargebacks = [], [], []
         self.routes.update(
             {
                 "/api/v1/admin/users": self.user_page,
@@ -25,7 +25,6 @@ class BtwTest(ScriptTest):
                 "/v2/payments": lambda q, b: mollie_page("payments", self.payments),
                 "/v2/refunds": lambda q, b: mollie_page("refunds", self.refunds),
                 "/v2/chargebacks": lambda q, b: mollie_page("chargebacks", self.chargebacks),
-                "/v2/invoices": lambda q, b: mollie_page("invoices", self.fees),
             }
         )
 
@@ -151,17 +150,9 @@ class BtwTest(ScriptTest):
         self.sale("121.00")
         self.sale("12.34")  # BTW 2.14, net 10.20
         self.sale("50.90", user="2")
-        self.fees = [
-            {
-                "reference": "M-1",
-                "id": "inv_new",
-                "issuedAt": "2026-10-03",
-                "netAmount": eur("10.00"),
-                "vatAmount": eur("2.10"),
-            },
-            {"id": "inv_old", "reference": "M-old", "issuedAt": "2026-09-03"},
-        ]
-        self.purchases(*self.quarter())
+        mollie = self.hetzner(10, supplier="Mollie", number="M-1", date="2026-10-03",
+                              supplier_country="NL", treatment="dutch_vat", net="10.00", vat="2.10")  # fmt: skip
+        self.purchases(*self.quarter(), mollie)
         out = self.report()
         self.assertIn("31 January 2027", out)
         self.assertEqual(self.row(out, "1a"), "| 1a | 110 | 23 |")  # 110.20, 23.14
@@ -241,8 +232,10 @@ class BtwTest(ScriptTest):
         self.purchases(bill)
         self.env["BTW_MONTHLY_SUPPLIERS"] = ","
         out = self.report()
-        self.assertIn("no invoice for its own fees", out)
+        self.assertNotIn("no Mollie invoice of", out)
         self.assertEqual(self.row(out, "5b"), "| 5b |  | 3 |")  # 2.10 up
+        self.purchases({**bill, "date": "2026-09-30"})
+        self.assertIn("no Mollie invoice of", self.report())
 
     def test_a_refund_of_an_uncounted_sale_is_not_taken_off(self):
         number = self.sale("121.00", status="cancelled")
@@ -507,33 +500,12 @@ class BtwTest(ScriptTest):
             {"id": "chb_1", "createdAt": "2026-12-01T10:00:00+00:00",
              "paymentId": f"tr_{number}", "amount": eur("1.00")}
         )  # fmt: skip
-        self.fees.append(
-            {"id": "inv_1", "reference": "M-1", "issuedAt": "2026-12-05",
-             "netAmount": eur("100.00"), "vatAmount": eur("21.00")}
-        )  # fmt: skip
-        for items in (self.refunds, self.chargebacks, self.fees):
+        for items in (self.refunds, self.chargebacks):
             items.append(items[0])
         self.purchases()
         out = self.report()
         self.assertEqual(self.row(out, "1a"), "| 1a | 100 | 21 |")
-        self.assertEqual(self.row(out, "5b"), "| 5b |  | 21 |")
         self.assertEqual(out.count("chargeback chb_1 of"), 1)
-
-    def test_a_later_mollie_invoice_covering_the_quarter_is_listed(self):
-        for number, issued, period in (
-            ("M-jan", "2027-01-03", "2026-12"),
-            ("M-next", "2027-01-20", "2027-01"),
-        ):
-            self.fees.append(
-                {"id": number, "reference": number, "issuedAt": issued,
-                 "netAmount": eur("100.00"), "vatAmount": eur("21.00"),
-                 "lines": [{"period": period}]}
-            )  # fmt: skip
-        self.purchases()
-        out = self.report()
-        self.assertEqual(self.row(out, "5b"), "| 5b |  | 0 |")
-        self.assertIn("Mollie M-jan of 2027-01-03 covers 2026-12", out)
-        self.assertNotIn("M-next", out)
 
     def test_the_price_assumption_is_a_check(self):
         checks = self.report().split("## Checks")[1].split("## To decide")[0]
