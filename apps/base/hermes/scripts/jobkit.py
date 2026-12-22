@@ -68,6 +68,19 @@ def mollie(path, key, **params):
         url = (page["_links"].get("next") or {}).get("href")
 
 
+def cloudflare(query, **variables):
+    """The one zone a Cloudflare GraphQL query returns."""
+    answer, _ = request(
+        env("CF_API_URL", "https://api.cloudflare.com/client/v4/graphql"),
+        env("CF_ANALYTICS_TOKEN"),
+        {"query": query, "variables": {"zone": env("CF_ZONE_ID"), **variables}},
+    )
+    zones = not answer.get("errors") and answer["data"]["viewer"]["zones"]
+    if not zones:
+        raise SystemExit(f"Cloudflare query failed: {answer.get('errors') or 'no zone'}")
+    return zones[0]
+
+
 def clean(text, limit=80):
     """Make text from outside safe to print: one line, short, and no "@", which
     would start a bot's turn in a group chat."""
