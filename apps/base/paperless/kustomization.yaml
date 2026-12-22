@@ -12,6 +12,7 @@ resources:
   - httproute.yaml
   - mcp-secret.yaml
   - mcp-auth-secret.yaml
+  - mcp-auth-ro-secret.yaml
   - mcp.yaml
   - mcp-auth
   - mcp-auth-ro
