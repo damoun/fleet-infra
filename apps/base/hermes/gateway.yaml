@@ -327,6 +327,14 @@ spec:
         - ports:
             - port: "8000"
               protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: pages
+            app.kubernetes.io/name: pages
+      toPorts:
+        - ports:
+            - port: "8000"
+              protocol: TCP
     # Sure's MCP, through the injector that holds its token.
     - toEndpoints:
         - matchLabels:

@@ -184,6 +184,24 @@ mcp_servers:
         - edit_file
         - append_file
         - create_directory
+  # HTML pages (apps/base/pages): /notes/priv is private, /notes/pub/<name>.html
+  # gets a public link in <name>.url. No delete or move: empty a file to
+  # unpublish it.
+  pages:
+    url: http://pages.pages.svc.cluster.local:8000/notes/mcp
+    tools:
+      include:
+        - list_allowed_directories
+        - list_directory
+        - directory_tree
+        - search_files
+        - get_file_info
+        - read_text_file
+        - read_multiple_files
+        - write_file
+        - edit_file
+        - append_file
+        - create_directory
   # Immich search and tagging, and reel and carousel renders into an album.
   # This list keeps it that way if the server's list grows.
   studio:
