@@ -363,6 +363,34 @@ class BtwTest(ScriptTest):
         out = self.report()
         self.assertIn("121.00 more than the invoice and not refunded", out)
 
+    def test_a_rejected_entry_does_not_block_the_corrected_one(self):
+        for rejected in (
+            {"service_month": None},
+            {"service_month": "2025-11"},
+            {"currency": "USD"},
+            {"treatment": "foreign_vat"},
+        ):
+            self.purchases(self.hetzner(10, **rejected), self.hetzner(10))
+            out = self.report()
+            self.assertEqual(self.row(out, "4b"), "| 4b | 100 | 21 |", rejected)
+            self.assertNotIn("counted once", out)
+
+    def test_the_same_number_with_other_content_fails(self):
+        for other in (
+            {"net": "-100.00"},
+            {"date": "2026-11-02", "service_month": "2026-11"},
+        ):
+            self.purchases(self.hetzner(10), self.hetzner(10, **other))
+            out = self.run_script("btw_quarterly.py", code=1)
+            self.assertIn("Hetzner H-10", out)
+            self.assertIn("100.00", out)
+
+    def test_an_identical_entry_is_counted_once(self):
+        self.purchases(self.hetzner(10), self.hetzner(10))
+        out = self.report()
+        self.assertEqual(self.row(out, "4b"), "| 4b | 100 | 21 |")
+        self.assertIn("counted once", out)
+
     def test_pages_and_repeats_are_counted_once(self):
         for _ in range(5):
             self.sale("121.00")
