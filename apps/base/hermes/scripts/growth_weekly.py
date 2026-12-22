@@ -16,7 +16,7 @@ MIN_CHANGE_PCT = 10
 
 def search(start, end, dimensions):
     site = quote(jobkit.env("GSC_SITE"), safe="")
-    answer, _ = jobkit.request(
+    answer = jobkit.request(
         jobkit.env("GSC_API_URL", "https://searchconsole.googleapis.com")
         + f"/webmasters/v3/sites/{site}/searchAnalytics/query",
         jobkit.env("GSC_TOKEN"),
@@ -57,7 +57,18 @@ def traffic(start, end):
         "clientRequestHTTPHost_in": jobkit.env("CF_HOSTS").split(","),
     }
     pages = {**filters, "edgeResponseContentTypeName": "html"}
-    zone = jobkit.cloudflare(QUERY, filter=filters, pages=pages)
+    answer = jobkit.request(
+        jobkit.env("CF_API_URL", "https://api.cloudflare.com/client/v4/graphql"),
+        jobkit.env("CF_ANALYTICS_TOKEN"),
+        {
+            "query": QUERY,
+            "variables": {"zone": jobkit.env("CF_ZONE_ID"), "filter": filters, "pages": pages},
+        },
+    )
+    zones = not answer.get("errors") and answer["data"]["viewer"]["zones"]
+    if not zones:
+        raise SystemExit(f"Cloudflare query failed: {answer.get('errors') or 'no zone'}")
+    zone = zones[0]
     visits = sum(group["sum"]["visits"] for group in zone["total"])
     top = {
         key: [(group["dimensions"]["name"], group["sum"]["visits"]) for group in zone[key]]

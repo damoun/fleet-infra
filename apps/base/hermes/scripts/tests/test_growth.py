@@ -49,13 +49,13 @@ class GrowthTest(ScriptTest):
         self.clicks = 120
         self.run_script("growth_weekly.py")
         self.job_status("growth_weekly.py", "error")
-        self.routes[SITE] = lambda q, b: (500, {}, {})
+        self.routes[SITE] = lambda q, b: (500, {})
         self.run_script("growth_weekly.py", code=1)
         self.routes[SITE] = self.search
         self.job_status("growth_weekly.py", "ok")
         self.assertIn("| clicks | 120 |", self.run_script("growth_weekly.py"))
 
     def test_an_api_error_is_not_a_quiet_week(self):
-        self.routes[SITE] = lambda q, b: (500, {}, {})
+        self.routes[SITE] = lambda q, b: (500, {})
         self.assertIn("HTTP 500", self.run_script("growth_weekly.py", code=1))
         self.assertFalse((self.home / "script-state").exists())

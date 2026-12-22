@@ -50,5 +50,5 @@ class FinanceTest(ScriptTest):
         self.assertIn("outgoing-transfer: -20.00", out)
 
     def test_an_api_error_is_not_a_zero_month(self):
-        self.routes[PATH] = lambda q, b: (401, {"title": "Unauthorized"}, {})
+        self.routes[PATH] = lambda q, b: (401, {"title": "Unauthorized"})
         self.assertIn("HTTP 401", self.run_script("finance_monthly.py", code=1))

@@ -34,12 +34,12 @@ def env(name, default=None):
     return value
 
 
-def request(url, token, body=None, accept="application/json"):
-    """Return (parsed JSON, response headers). urllib honours HTTPS_PROXY and
+def request(url, token, body=None):
+    """Return the parsed JSON. urllib honours HTTPS_PROXY and
     SSL_CERT_FILE, which is how the dummy token reaches the egress proxy."""
     headers = {
         "Authorization": f"Bearer {token}",
-        "Accept": accept,
+        "Accept": "application/json",
         "User-Agent": "hermes-cron",
     }
     data = None
@@ -51,7 +51,7 @@ def request(url, token, body=None, accept="application/json"):
         with urllib.request.urlopen(
             urllib.request.Request(url, data=data, headers=headers), timeout=60
         ) as response:
-            return json.load(response, parse_float=Decimal), response.headers
+            return json.load(response, parse_float=Decimal)
     except urllib.error.HTTPError as error:
         detail = error.read(300).decode(errors="replace")
         raise SystemExit(f"{where}: HTTP {error.code} {detail}") from None
@@ -64,22 +64,9 @@ def mollie(path, key, **params):
     query = urlencode({"limit": 250, **params})
     url = f"{env('MOLLIE_API_URL', 'https://api.mollie.com')}{path}?{query}"
     while url:
-        page, _ = request(url, env("MOLLIE_TOKEN"))
+        page = request(url, env("MOLLIE_TOKEN"))
         yield from page["_embedded"][key]
         url = (page["_links"].get("next") or {}).get("href")
-
-
-def cloudflare(query, **variables):
-    """The one zone a Cloudflare GraphQL query returns."""
-    answer, _ = request(
-        env("CF_API_URL", "https://api.cloudflare.com/client/v4/graphql"),
-        env("CF_ANALYTICS_TOKEN"),
-        {"query": query, "variables": {"zone": env("CF_ZONE_ID"), **variables}},
-    )
-    zones = not answer.get("errors") and answer["data"]["viewer"]["zones"]
-    if not zones:
-        raise SystemExit(f"Cloudflare query failed: {answer.get('errors') or 'no zone'}")
-    return zones[0]
 
 
 def clean(text, limit=80):
