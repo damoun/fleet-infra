@@ -6,6 +6,11 @@ resources:
   - namespace.yaml
   - egress-proxy-secret.yaml
   - egress-proxy-meta-secret.yaml
+  - egress-proxy-github-secret.yaml
+  - egress-proxy-mollie-secret.yaml
+  - egress-proxy-lumo-secret.yaml
+  - egress-proxy-cloudflare-secret.yaml
+  - egress-proxy-gsc-secret.yaml
   - egress-proxy-netpol.yaml
   - gateway-ssh-secret.yaml
   - sandbox-host-key-secret.yaml
@@ -24,7 +29,7 @@ resources:
   - alerts.yaml
 components:
   - ../../components/egress-proxy
-# The Meta token has its own SOPS file; the proxy reads both Secrets as one directory.
+# Separate SOPS files per token; the proxy reads the Secrets as one directory.
 patches:
   - patch: |-
       apiVersion: apps/v1
@@ -43,6 +48,16 @@ patches:
                         name: egress-proxy
                     - secret:
                         name: egress-proxy-meta
+                    - secret:
+                        name: egress-proxy-github
+                    - secret:
+                        name: egress-proxy-mollie
+                    - secret:
+                        name: egress-proxy-lumo
+                    - secret:
+                        name: egress-proxy-cloudflare
+                    - secret:
+                        name: egress-proxy-gsc
 # Hashed names: a config change rolls the pod that reads it at start.
 configMapGenerator:
   - name: hermes-config
