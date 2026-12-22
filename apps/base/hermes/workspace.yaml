@@ -98,7 +98,7 @@ spec:
               exec /usr/local/bin/entrypoint.sh
           env:
             - name: SSH_SETENV
-              value: HTTPS_PROXY HTTP_PROXY NO_PROXY SSL_CERT_FILE CURL_CA_BUNDLE REQUESTS_CA_BUNDLE NODE_EXTRA_CA_CERTS GIT_SSL_CAINFO CLAUDE_CODE_OAUTH_TOKEN GH_TOKEN LUMO_API_KEY
+              value: HTTPS_PROXY HTTP_PROXY NO_PROXY SSL_CERT_FILE CURL_CA_BUNDLE REQUESTS_CA_BUNDLE NODE_EXTRA_CA_CERTS GIT_SSL_CAINFO CLAUDE_CODE_OAUTH_TOKEN GH_TOKEN
             - name: SANDBOX_IDLE_SECONDS
               value: "0"
             - name: HTTPS_PROXY
@@ -129,8 +129,6 @@ spec:
               value: sk-ant-oat01-proxy-claude
             - name: GH_TOKEN
               value: proxy-github
-            - name: LUMO_API_KEY
-              value: proxy-lumo
           ports:
             - name: ssh
               containerPort: 2222
