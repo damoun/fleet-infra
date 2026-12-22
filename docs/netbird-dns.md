@@ -20,7 +20,7 @@ NetBird client ── NetBird DNS (A records) ── WireGuard ── rtr pods (
                                                                                 └─ 172.24.0.1:443  → kube-apiserver
 ```
 
-- `172.28.0.10` comes from the Cilium LB pool `priv` (`172.28.0.0/28`), selected by the label `lb.damoun.casa/pool: priv`. The LAN pool and the L2 announcement policy exclude that label, so the VIP is never announced on VLAN 40 and only in-cluster clients (the routers) reach it.
+- `172.28.0.10` comes from the Cilium LB pool `priv` (`172.28.0.0/28`), selected by the label `lb.damoun.casa/pool: priv`. The LAN pool and the L2 announcement policy exclude that label, so the VIP is never announced on VLAN 40 and only in-cluster clients (the routers) reach it. `172.28.0.11` from the same pool is `pages-pub`, the published pages.
 - Routing peers are plain NetBird clients (Deployment `rtr`, 2 replicas) joining with a reusable, ephemeral setup key. Each pod is a new peer; dead ones drop out on their own.
 
 ## IaC Mapping
