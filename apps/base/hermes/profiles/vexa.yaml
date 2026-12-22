@@ -1,3 +1,6 @@
+cron:
+  model: deepseek-flash
+  model_provider: deepseek
 mcp_servers:
   - karakeep
   - pages
