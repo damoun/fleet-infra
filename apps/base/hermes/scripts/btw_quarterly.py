@@ -99,13 +99,15 @@ def paymenter(path):
         page += 1
 
 
+def vat_id_property():
+    return jobkit.env("PAYMENTER_VAT_ID_PROPERTY", "vat_id")
+
+
 def classify(properties):
     """(kind, country code, VAT ID, why it needs a person)."""
     country = (properties.get("country") or "").strip()
     code = EU.get(country) or (country if country in EU.values() else None)
-    vat_id = re.sub(r"[^A-Z0-9]", "", str(
-        properties.get(jobkit.env("PAYMENTER_VAT_ID_PROPERTY", "vat_id")) or ""
-    ).upper())  # fmt: skip
+    vat_id = re.sub(r"[^A-Z0-9]", "", str(properties.get(vat_id_property()) or "").upper())
     if not country:
         return "unknown", None, vat_id, "no customer country"
     if not code:
@@ -121,7 +123,8 @@ def classify(properties):
 
 
 def sales():
-    """Every Paymenter invoice with its amount, date and customer class."""
+    """Every Paymenter invoice with its amount, date and customer class, and
+    whether any user has the VAT ID property."""
     users = {
         str(user["id"]): user.get("meta", {}).get("properties") or {}
         for user in paymenter("users?include=properties&sort=id")[0]
@@ -155,7 +158,7 @@ def sales():
             "vat_id": vat_id,
             "doubt": doubt,
         }
-    return result
+    return result, any(vat_id_property() in properties for properties in users.values())
 
 
 def apply_eu_threshold(invoices):
@@ -511,6 +514,11 @@ def report(result, quarter, totals, purchases, path):
         "BTW is due on the invoice date of paid invoices. Check Paymenter's tax "
         "settings and whether you may use the cash system."
     )
+    notes = (
+        "Paymenter's API does not expose credit or debit notes. Check whether any "
+        "were issued this quarter and enter them as corrections or by hand."
+    )
+
     print(f"# BTW return {quarter}\n")
     print(f"File and pay by {due_date(quarter):%d %B %Y}. Money must have arrived by then.\n")
     if purchases is None:
@@ -542,7 +550,7 @@ def report(result, quarter, totals, purchases, path):
         print("3b also needs an ICP return for the same quarter.")
     for title, lines in (
         ("Checks", result.checks),
-        ("To decide", [*result.decide, assumed]),
+        ("To decide", [*result.decide, notes, assumed]),
         *((f"Behind {r}", result.lines[r]) for r in ("1a", "3b", "4b", "5b")),
     ):
         if lines:
@@ -564,7 +572,14 @@ def main():
     purchases = json.loads(path.read_text(), parse_float=Decimal) if path.exists() else None
 
     result = Return()
-    invoices = sales()
+    invoices, has_vat_ids = sales()
+    if not has_vat_ids:
+        result.checks.insert(
+            0,
+            f"WARNING: no Paymenter user has the property {vat_id_property()!r}. EU "
+            "businesses may have been counted as consumers. Check "
+            "PAYMENTER_VAT_ID_PROPERTY.",
+        )
     totals = apply_eu_threshold(invoices)
     add_sales(result, invoices, months)
     reconcile_mollie(result, invoices, quarter)
