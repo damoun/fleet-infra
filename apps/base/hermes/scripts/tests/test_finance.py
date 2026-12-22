@@ -1,5 +1,3 @@
-import unittest
-
 from fake import ScriptTest, eur, mollie_page
 
 PATH = "/v2/balances/primary/transactions"
@@ -54,7 +52,3 @@ class FinanceTest(ScriptTest):
     def test_an_api_error_is_not_a_zero_month(self):
         self.routes[PATH] = lambda q, b: (401, {"title": "Unauthorized"}, {})
         self.assertIn("HTTP 401", self.run_script("finance_monthly.py", code=1))
-
-
-if __name__ == "__main__":
-    unittest.main()

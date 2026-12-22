@@ -1,5 +1,4 @@
 import json
-import unittest
 
 from fake import ScriptTest, eur, mollie_page
 
@@ -437,7 +436,3 @@ class BtwTest(ScriptTest):
         out = self.run_script("btw_remind.py")
         self.assertIn("BTW-FILED 2027-Q1", out)
         self.assertNotIn("2026-Q4", out)
-
-
-if __name__ == "__main__":
-    unittest.main()

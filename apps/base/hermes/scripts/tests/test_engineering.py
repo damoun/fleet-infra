@@ -1,5 +1,3 @@
-import unittest
-
 from fake import ScriptTest
 
 SKIP = '{"wakeAgent": false}'
@@ -163,7 +161,3 @@ class EngineeringTest(ScriptTest):
         out = self.check()
         self.assertNotIn("@", out)
         self.assertIn("hi (at)finance {", out)
-
-
-if __name__ == "__main__":
-    unittest.main()

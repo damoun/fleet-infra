@@ -1,5 +1,4 @@
 import sqlite3
-import unittest
 from contextlib import closing
 from datetime import datetime
 
@@ -45,7 +44,3 @@ class UsageTest(ScriptTest):
 
     def test_no_database_is_a_failure(self):
         self.run_script("usage_weekly.py", code=1)
-
-
-if __name__ == "__main__":
-    unittest.main()
