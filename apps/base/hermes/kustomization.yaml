@@ -21,6 +21,8 @@ resources:
   - dashboard.yaml
   - httproute.yaml
   - sandbox.yaml
+  - workspace-host-key-secret.yaml
+  - workspace.yaml
   - camofox.yaml
   - obsidian-secret.yaml
   - obsidian.yaml
@@ -76,6 +78,9 @@ configMapGenerator:
   - name: egress-proxy
     files:
       - proxy.yaml=egress-proxy.yaml
+  - name: workspace-gitconfig
+    files:
+      - gitconfig=workspace-gitconfig
   - name: camofox-tls
     files:
       - default.conf=camofox-tls.conf

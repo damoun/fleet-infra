@@ -1,0 +1,9 @@
+# The egress proxy swaps the dummy for the bot account's token. Sending it up
+# front, only for the repositories the proxy swaps it for: GitHub refuses a
+# dummy that is not swapped, even on public repositories.
+[http "https://github.com/vexahost/"]
+	extraHeader = Authorization: Basic eC1hY2Nlc3MtdG9rZW46cHJveHktZ2l0aHVi
+[http "https://github.com/damoun/fleet-infra"]
+	extraHeader = Authorization: Basic eC1hY2Nlc3MtdG9rZW46cHJveHktZ2l0aHVi
+[http "https://github.com/damoun/fleet-infra.git"]
+	extraHeader = Authorization: Basic eC1hY2Nlc3MtdG9rZW46cHJveHktZ2l0aHVi
