@@ -1,0 +1,25 @@
+# images/hermes-sandbox/sshd_config, except for forwarding: the Rex apps reach
+# the Rex server through its Unix socket.
+# Unprivileged sshd: it can only log in the user it runs as.
+# Generated at start from SSH_SETENV; sessions do not inherit the container env.
+Include /run/sshd/env.conf
+Port 2222
+HostKey /run/sshd/ssh_host_ed25519_key
+PidFile none
+AuthorizedKeysFile /etc/ssh/authorized_keys/authorized_keys
+AllowUsers agent
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM no
+# Mounted keys have Kubernetes-managed ownership and modes.
+StrictModes no
+# sshd needs both for a Unix socket. permitopen in authorized_keys allows only
+# the Rex socket, so no TCP port can be forwarded.
+AllowTcpForwarding local
+AllowAgentForwarding no
+AllowStreamLocalForwarding local
+PermitTunnel no
+X11Forwarding no
+PrintMotd no
+Subsystem sftp internal-sftp
