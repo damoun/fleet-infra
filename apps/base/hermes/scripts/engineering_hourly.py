@@ -11,6 +11,7 @@ import jobkit
 FAILED = {"failure", "timed_out", "startup_failure"}
 # Older failures of a workflow that has not run since are dropped.
 CI_DAYS = 7
+MAX_5XX = 20
 
 
 def github(path, key=None):
@@ -123,8 +124,7 @@ def main():
     now = jobkit.now()
     items = github_items(now)
     total, paths = server_errors(now)
-    threshold = int(jobkit.env("CF_5XX_THRESHOLD", "20"))
-    above = total > threshold
+    above = total > MAX_5XX
 
     before = state["items"] if state else {}
     new = [key for key in items if key not in before]
@@ -138,7 +138,7 @@ def main():
         for key in gone:
             print(f"- GONE {before[key]}")
         if above:
-            print(f"\n5XX over the threshold of {threshold}, sampled counts:")
+            print(f"\n5XX over the threshold of {MAX_5XX}, sampled counts:")
             print("\n".join(paths))
     else:
         jobkit.skip_model()
