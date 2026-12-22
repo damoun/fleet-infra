@@ -117,6 +117,29 @@ class EngineeringTest(ScriptTest):
         self.job_status("engineering_hourly.py", "ok")
         self.assertEqual(self.check().strip(), SKIP)
 
+    def fail_the_search(self):
+        good = self.routes["/search/issues"]
+        self.routes["/search/issues"] = lambda q, b: (403, {"message": "denied"}, {})
+        self.run_script("engineering_hourly.py", code=1)
+        self.routes["/search/issues"] = good
+
+    def test_a_closed_item_is_reported_again_after_a_failed_model_run(self):
+        self.check()
+        self.pulls = []
+        self.assertIn("GONE PR waiting: acme/site#1", self.check())
+        self.job_status("engineering_hourly.py", "error")
+        self.assertIn("GONE PR waiting: acme/site#1", self.check())
+
+    def test_a_failed_script_run_does_not_hide_a_failed_model_run(self):
+        self.check()
+        self.pulls = []
+        self.check()
+        self.job_status("engineering_hourly.py", "error")
+        self.fail_the_search()
+        # The model handled the script error, so the job looks fine again.
+        self.job_status("engineering_hourly.py", "ok")
+        self.assertIn("GONE PR waiting: acme/site#1", self.check())
+
     def test_an_api_error_fails_and_keeps_the_state(self):
         self.check()
         good = self.routes["/search/issues"]

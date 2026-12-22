@@ -125,13 +125,13 @@ def server_errors(now):
 
 
 def main():
+    state = jobkit.baseline("engineering", __file__)
     now = jobkit.now()
     items = github_items(now)
     total, paths = server_errors(now)
     threshold = int(jobkit.env("CF_5XX_THRESHOLD", "20"))
     above = total > threshold
 
-    state = None if jobkit.previous_run_failed(__file__) else jobkit.load_state("engineering")
     before = state["items"] if state else {}
     new = [key for key in items if key not in before]
     gone = [key for key in before if key not in items]
@@ -149,7 +149,7 @@ def main():
     else:
         jobkit.skip_model()
     print(end="", flush=True)
-    jobkit.save_state("engineering", {"items": items, "above": above})
+    jobkit.save_state("engineering", {"items": items, "above": above, "before": state})
 
 
 if __name__ == "__main__":

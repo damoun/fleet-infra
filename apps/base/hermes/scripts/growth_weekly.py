@@ -103,9 +103,9 @@ def changed(now, before, percent):
 
 
 def main():
+    state = jobkit.baseline("growth", __file__)
     end = jobkit.now().date() - timedelta(days=LAG_DAYS)
     totals, top = week(end)
-    state = None if jobkit.previous_run_failed(__file__) else jobkit.load_state("growth")
     percent = int(jobkit.env("GROWTH_MIN_CHANGE_PCT", "10"))
     if state and not changed(totals, state["totals"], percent):
         print(f"Little changed: under {percent}% since the report of {state['end']}.")
@@ -128,7 +128,7 @@ def main():
         for name, visits in top[key]:
             print(f"- {jobkit.clean(name)}: {visits}")
     print(end="", flush=True)
-    jobkit.save_state("growth", {"end": end.isoformat(), "totals": totals})
+    jobkit.save_state("growth", {"end": end.isoformat(), "totals": totals, "before": state})
 
 
 if __name__ == "__main__":
