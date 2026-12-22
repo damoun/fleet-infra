@@ -271,7 +271,7 @@ metadata:
 data:
   authorized_keys: |
     ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINlka8szyZWbWBrszlDFv+xccKd0TLgi1A0JyfGDT2aU hermes-gateway
-    # The owner's iPhone (Rex) and Mac keys go below.
+    ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBN0a/p8it7kjUHDJOIcPJYhegEckrfSuJ6m4FYrSBnk5QXaWGM19jSI1CbW6EHQrXjXv86ae9X5sjWpjzX2mmZU= rex@iPhone
 ---
 # The public half of hermes-workspace-host-key, which Hermes checks.
 apiVersion: v1
