@@ -60,9 +60,9 @@ spec:
               rm /opt/rex/rex.tar.gz
           env:
             - name: HTTPS_PROXY
-              value: http://egress-proxy.hermes.svc.cluster.local:8080
+              value: &proxy http://egress-proxy.hermes.svc.cluster.local:8080
             - name: CURL_CA_BUNDLE
-              value: /etc/egress-ca/ca.crt
+              value: &ca /etc/egress-ca/ca.crt
           securityContext: &securityContext
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -92,11 +92,11 @@ spec:
               exec /usr/local/bin/entrypoint.sh
           env:
             - name: SSH_SETENV
-              value: HTTPS_PROXY HTTP_PROXY NO_PROXY SSL_CERT_FILE CURL_CA_BUNDLE REQUESTS_CA_BUNDLE NODE_EXTRA_CA_CERTS GIT_SSL_CAINFO CLAUDE_CODE_OAUTH_TOKEN GH_TOKEN LUMO_API_KEY MOLLIE_API_KEY CLOUDFLARE_API_TOKEN
+              value: HTTPS_PROXY HTTP_PROXY NO_PROXY SSL_CERT_FILE CURL_CA_BUNDLE REQUESTS_CA_BUNDLE NODE_EXTRA_CA_CERTS GIT_SSL_CAINFO CLAUDE_CODE_OAUTH_TOKEN GH_TOKEN LUMO_API_KEY
             - name: SANDBOX_IDLE_SECONDS
               value: "0"
             - name: HTTPS_PROXY
-              value: &proxy http://egress-proxy.hermes.svc.cluster.local:8080
+              value: *proxy
             - name: HTTP_PROXY
               value: *proxy
             - name: NO_PROXY
@@ -108,7 +108,7 @@ spec:
             - name: PLAYWRIGHT_MCP_PROXY_BYPASS
               value: *noproxy
             - name: SSL_CERT_FILE
-              value: &ca /etc/egress-ca/ca.crt
+              value: *ca
             - name: CURL_CA_BUNDLE
               value: *ca
             - name: REQUESTS_CA_BUNDLE
@@ -125,10 +125,6 @@ spec:
               value: proxy-github
             - name: LUMO_API_KEY
               value: proxy-lumo
-            - name: MOLLIE_API_KEY
-              value: proxy-mollie
-            - name: CLOUDFLARE_API_TOKEN
-              value: proxy-cloudflare
           ports:
             - name: ssh
               containerPort: 2222
@@ -274,7 +270,6 @@ spec:
             - port: "2222"
               protocol: TCP
 ---
-# SSH public keys. The workspace accepts the keys listed here.
 apiVersion: v1
 kind: ConfigMap
 metadata:

@@ -180,5 +180,4 @@ transforms:
             - GET
             - POST
           paths:
-            - /webmasters/v3/sites
             - /webmasters/v3/sites/*
