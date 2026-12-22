@@ -415,6 +415,29 @@ class BtwTest(ScriptTest):
         (memories / "MEMORY.md").write_text("BTW-FILED 2026-Q4\n")
         self.assertEqual(self.run_script("btw_remind.py"), "")
 
+    def test_only_a_whole_line_marks_a_quarter_filed(self):
+        self.env["JOBS_NOW"] = "2027-01-20T09:00:00+01:00"
+        memories = self.home / "memories"
+        memories.mkdir()
+        (memories / "MEMORY.md").write_text("Do not write BTW-FILED 2026-Q4 yet\n")
+        self.assertIn("2026-Q4", self.run_script("btw_remind.py"))
+        (memories / "MEMORY.md").write_text("Notes\n- BTW-FILED 2026-Q4\n")
+        self.assertEqual(self.run_script("btw_remind.py"), "")
+
+    def test_an_earlier_unfiled_quarter_keeps_its_reminder(self):
+        self.env["JOBS_NOW"] = "2027-01-27T09:00:00+01:00"
+        self.run_script("btw_remind.py")
+        self.env["JOBS_NOW"] = "2027-07-20T09:00:00+02:00"
+        out = self.run_script("btw_remind.py")
+        for quarter in ("2026-Q4", "2027-Q1", "2027-Q2"):
+            self.assertIn(f"BTW-FILED {quarter}", out)
+        memories = self.home / "memories"
+        memories.mkdir()
+        (memories / "MEMORY.md").write_text("BTW-FILED 2026-Q4\nBTW-FILED 2027-Q2\n")
+        out = self.run_script("btw_remind.py")
+        self.assertIn("BTW-FILED 2027-Q1", out)
+        self.assertNotIn("2026-Q4", out)
+
 
 if __name__ == "__main__":
     unittest.main()
