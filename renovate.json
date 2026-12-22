@@ -464,7 +464,8 @@
       "groupName": "opentofu",
       "matchPackageNames": [
         "opentofu/opentofu"
-      ]
+      ],
+      "minimumReleaseAge": "7 days"
     },
     {
       "description": "Renovate bumps the version but not the checksum pinned for it.",
