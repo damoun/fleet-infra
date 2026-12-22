@@ -13,8 +13,3 @@ configMapGenerator:
     files:
       - nginx.conf
       - publish.sh
-  # Set to the NetBird public endpoint (https://...) once it exists; no .url
-  # file is written while it is empty.
-  - name: pages-url
-    literals:
-      - PUBLIC_BASE_URL=
