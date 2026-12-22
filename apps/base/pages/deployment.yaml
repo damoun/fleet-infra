@@ -157,10 +157,10 @@ spec:
             - /bin/sh
             - /etc/pages/publish.sh
           env: &publisherEnv
-            # The NetBird public endpoint (https://...). No .url file is written
-            # while it is empty.
+            # NetBird's reverse proxy, set up in damoun/terraform stacks/netbird.
+            # No .url file is written while it is empty.
             - name: PUBLIC_BASE_URL
-              value: ""
+              value: https://pgs-7k3q.eu1.netbird.services
           securityContext: *securityContext
           resources: &publisherResources
             requests:
