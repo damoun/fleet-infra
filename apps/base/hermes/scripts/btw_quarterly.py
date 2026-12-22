@@ -194,6 +194,7 @@ class Return:
         self.vat = defaultdict(Decimal)
         self.lines = defaultdict(list)
         self.checks = []
+        self.unconfirmed = False
         self.decide = []
 
     def add(self, rubriek, base, vat, line):
@@ -208,6 +209,8 @@ class Return:
             vat = vat_in(gross)
             self.add("1a", gross - vat, vat, f"{label} ({invoice['country']})")
         elif invoice["kind"] == "business":
+            # Paymenter does not show the tax charged.
+            self.unconfirmed = True
             self.add("3b", gross, ZERO, f"{label} ({invoice['vat_id']})")
         else:
             return False
@@ -565,6 +568,8 @@ def report(result, quarter, totals, purchases, path):
             continue
         base = "" if rubriek == "5b" else euros(result.base[rubriek], ROUND_FLOOR)
         vat = {"3b": "", "5b": deductible}.get(rubriek, owed.get(rubriek))
+        if rubriek == "3b" and result.unconfirmed:
+            base = f"{base} (provisional)"
         print(f"| {rubriek} | {base} | {vat} |")
     if purchases is not None:
         due = owed["1a"] + owed["4b"]
@@ -574,6 +579,11 @@ def report(result, quarter, totals, purchases, path):
         if not (entered or result.decide or any(result.lines.values())):
             print("\nNothing to report: file a nil return, it is still mandatory.")
 
+    if result.unconfirmed:
+        print(
+            "\n3b is provisional until each business sale below is confirmed as "
+            "reverse charged. If BTW was charged, 1a and the amount to pay go up."
+        )
     print(
         f"\nEU consumer sales excl. BTW: {totals[year]:.2f} in {year}, "
         f"{totals[year - 1]:.2f} in {year - 1}, threshold {EU_THRESHOLD}."
