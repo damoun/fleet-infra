@@ -54,8 +54,8 @@ RUN set -eu; \
     rm -rf /opt/hermex-push/hermex_push_tests /opt/hermex-push/pyproject.toml /tmp/hermex-push
 
 # browser_exec runs model-written Python in the gateway through the Browser Use
-# harness. Config keeps it off; removing the harness leaves nothing to run even
-# if a stale session still dispatches it. Hermes only imports it lazily.
+# harness. The `browser` toolset stays enabled for browser_vault, so removing the
+# harness is what keeps browser_exec off. Hermes only imports it lazily.
 RUN rm -rf /opt/hermes/.venv/lib/python3.*/site-packages/browser_harness \
         /opt/hermes/.venv/lib/python3.*/site-packages/browser_harness-*.dist-info \
         /opt/hermes/.venv/bin/browser-harness \
