@@ -44,6 +44,7 @@ class FinanceTest(ScriptTest):
         out = self.run_script("finance_monthly.py")
         self.assertIn("Mollie 2026-12 (EUR)", out)
         self.assertIn("| Payments | 2 | 30.00 |", out)
+        self.assertIn("PayPal payments are not in these figures", out)
         self.assertIn("| Refunds | 1 | -4.00 |", out)
         self.assertIn("| Fees | | -1.08 |", out)
         self.assertIn("| Net | | 24.92 |", out)
