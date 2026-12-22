@@ -47,6 +47,7 @@ mcp_servers:
   - karakeep
   - mealie
   - pages
+  - pages-home
 # Alertmanager posts here (only the default profile may listen); the route
 # runs ops' alert-triage cron job, which reports in ops' Bot Chat. The secret
 # is WEBHOOK_SECRET, which Alertmanager sends as a static X-Gitlab-Token.
