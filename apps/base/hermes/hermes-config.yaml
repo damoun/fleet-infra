@@ -58,6 +58,8 @@ browser:
     # One browser identity per profile: a site stays signed in between tasks,
     # until the camofox pod restarts.
     managed_persistence: true
+    # A later turn takes over its own tab instead of opening another.
+    adopt_existing_tab: true
     # browser_import_cookies appears with the access key and cannot be hidden
     # alone. No cookie file can exist under this path.
     cookies_dir: /dev/null
