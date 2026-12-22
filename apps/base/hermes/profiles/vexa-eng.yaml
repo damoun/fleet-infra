@@ -1,0 +1,25 @@
+# Engineering. Its shell is the workspace, where the egress proxy lends it a
+# GitHub account.
+terminal:
+  ssh_host: workspace.hermes.svc.cluster.local
+# The approval model only sees commands Hermes flags as dangerous, and a push or
+# a merge is not one. These globs refuse the obvious forms; a script or another
+# spelling gets past them, so the real limit is what GitHub lets the account do.
+approvals:
+  deny:
+    - "*git* push* main*"
+    - "*git* push*:main*"
+    - "*git* push* master*"
+    - "*git* push*:master*"
+    - "*git* push* +*"
+    - "*git* push*--force*"
+    - "*git* push* -f*"
+    - "*git* push*--delete*"
+    - "*gh pr merge*"
+    - "*gh api*/merge*"
+    - "*--dangerously-skip-permissions*"
+cron:
+  model: deepseek-flash
+  model_provider: deepseek
+mcp_servers:
+  - pages

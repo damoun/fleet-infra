@@ -34,7 +34,9 @@ delegation:
         - name: content
           description: Social media content ideas, captions and planning.
         - name: vexa
-          description: Building a game server hosting business from scratch.
+          description: Growth of a game server hosting business, from search and traffic to strategy.
+        - name: vexa-eng
+          description: Code changes, CI failures and pull requests for the hosting business.
         - name: ops
           description: Homelab operations, alert triage and fix suggestions.
 mcp_servers:
