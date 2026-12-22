@@ -110,11 +110,17 @@ class BtwTest(ScriptTest):
             }
         )
 
-    def purchases(self, *invoices, corrections=()):
+    def purchases(self, *invoices, corrections=(), refunds=()):
         path = self.home / "btw" / "2026-Q4.json"
         path.parent.mkdir(exist_ok=True)
         path.write_text(
-            json.dumps({"invoices": list(invoices), "corrections": list(corrections)})
+            json.dumps(
+                {
+                    "invoices": list(invoices),
+                    "corrections": list(corrections),
+                    "refunds": list(refunds),
+                }
+            )
         )
 
     def hetzner(self, month, **changes):
@@ -189,6 +195,54 @@ class BtwTest(ScriptTest):
         out = self.report()
         self.assertEqual(self.row(out, "1a"), "| 1a | 100 | 21 |")
         self.assertIn("Confirm a credit note", out)
+
+    def test_a_sale_outside_mollie_is_counted_and_flagged(self):
+        self.sale("121.00", pay=False)
+        out = self.report()
+        self.assertEqual(self.row(out, "1a"), "| 1a | 100 | 21 |")
+        self.assertIn("not paid through Mollie (PayPal or credit): invoices 1.", out)
+
+    def test_a_paypal_refund_from_the_file_comes_off(self):
+        self.sale("121.00", pay=False)
+        self.sale("121.00", pay=False)
+        self.purchases(refunds=[{"invoice": 1, "date": "2026-12-03", "amount": "60.50"}])
+        out = self.report()
+        self.assertEqual(self.row(out, "1a"), "| 1a | 150 | 31 |")  # 31.50 down
+        self.assertIn("refund of 60.50 on invoice 1", out)
+
+    def test_refunds_from_the_file_that_cannot_be_right_are_not_taken_off(self):
+        self.sale("121.00", pay=False)
+        self.sale("121.00")
+        day = "2026-12-03"
+        self.purchases(
+            refunds=[
+                {"invoice": "1", "date": day, "amount": "121.01"},
+                {"invoice": "2", "date": day, "amount": "10.00"},
+                {"invoice": "9", "date": day, "amount": "10.00"},
+                {"invoice": "1", "date": "2027-01-03", "amount": "10.00"},
+            ]
+        )
+        out = self.report()
+        self.assertEqual(self.row(out, "1a"), "| 1a | 200 | 42 |")
+        for why in (
+            "more than the invoice", "Mollie, which reports", "no paid invoice",
+            "not made in this quarter",
+        ):  # fmt: skip
+            self.assertIn(why, out)
+
+    def test_a_negative_refund_fails(self):
+        self.purchases(refunds=[{"invoice": "1", "date": "2026-12-03", "amount": "-5"}])
+        self.run_script("btw_quarterly.py", code=1)
+
+    def test_missing_mollie_fee_invoices_are_called_out(self):
+        self.sale("121.00")
+        bill = self.hetzner(10, supplier="Mollie", number="M-9", supplier_country="NL",
+                            treatment="dutch_vat", net="10.00", vat="2.10")  # fmt: skip
+        self.purchases(bill)
+        self.env["BTW_MONTHLY_SUPPLIERS"] = ","
+        out = self.report()
+        self.assertIn("no invoice for its own fees", out)
+        self.assertEqual(self.row(out, "5b"), "| 5b |  | 3 |")  # 2.10 up
 
     def test_a_refund_of_an_uncounted_sale_is_not_taken_off(self):
         number = self.sale("121.00", status="cancelled")

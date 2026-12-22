@@ -13,9 +13,11 @@ The purchase file, amounts excluding BTW as strings:
    "net": "0.00", "vat": "0.00",
    "private": [{"what": "", "net": "0.00", "vat": "0.00"}]}],
  "corrections": [{"quarter": "2026-Q3", "rubriek": "1a | 3b | 4b | 5b",
-   "base": "0.00", "vat": "0.00", "reason": "", "vat_id": "for 3b"}]}
+   "base": "0.00", "vat": "0.00", "reason": "", "vat_id": "for 3b"}],
+ "refunds": [{"invoice": "12", "date": "YYYY-MM-DD", "amount": "0.00"}]}
 service_month is required for reverse_charge. In corrections, positive amounts
-add to the rubriek.
+add to the rubriek. refunds are for customers who did not pay through Mollie
+(PayPal, for example): Paymenter's invoice number and the amount incl. BTW.
 """
 
 import json
@@ -379,9 +381,10 @@ def reconcile_mollie(result, invoices, quarter):
         and i["id"] not in paid
     ]  # fmt: skip
     if without:
-        result.checks.append(
-            "Paid without a Mollie payment (credit or another gateway): invoices "
+        result.decide.append(
+            "Counted, but not paid through Mollie (PayPal or credit): invoices "
             + ", ".join(sorted((i["id"] for i in without), key=int))
+            + ". Check there that the money arrived."
         )
     else:
         result.checks.append("Every paid invoice of the quarter has a Mollie payment.")
@@ -462,9 +465,41 @@ def reconcile_mollie(result, invoices, quarter):
                 f"{jobkit.clean(chargeback['amount']['value'])} on "
                 f"invoice {invoice['id'] if invoice else 'unknown'}: not taken off."
             )
+    return bool(this_quarter), set(paid)
 
 
-def add_mollie_invoices(result, months):
+def add_other_refunds(result, data, invoices, in_mollie, months):
+    refunded = defaultdict(Decimal)
+    for entry in data.get("refunds", []):
+        if missing := [f for f in ("invoice", "date", "amount") if f not in entry]:
+            raise SystemExit(f"purchase file: {missing} missing in {entry}")
+        number, amount = str(entry["invoice"]), amount_of(entry, "amount")
+        invoice = invoices.get(number)
+        if amount <= 0:
+            raise SystemExit(f"purchase file: a refund is a positive amount: {entry}")
+        label = f"refund of {amount:.2f} on invoice {jobkit.clean(number)}"
+        refunded[number] += amount
+        if str(entry["date"])[:7] not in months:
+            why = "not made in this quarter"
+        elif number in in_mollie:
+            why = "paid through Mollie, which reports its own refunds"
+        elif not invoice or invoice["status"] != "paid":
+            why = "no paid invoice with that number"
+        elif refunded[number] > invoice["gross"]:
+            why = "more than the invoice"
+        elif not result.add_sale(invoice, -amount, label):
+            why = "that sale is in neither 1a nor 3b"
+        else:
+            result.decide.append(
+                f"{label} (dated {invoice['date']}) taken off. Confirm that a credit "
+                "note was issued and that the sale was declared."
+            )
+            continue
+        result.decide.append(f"{label}: {why}, not taken off.")
+
+
+def add_mollie_invoices(result, months, had_payments):
+    """Whether Mollie has an invoice of its own fees in the quarter."""
     year, last = map(int, months[-1].split("-"))
     after = f"{year + last // 12}-{last % 12 + 1:02}"
     invoices = {}
@@ -493,6 +528,13 @@ def add_mollie_invoices(result, months):
             Decimal(invoice["vatAmount"]["value"]),
             label,
         )
+    found = any(i["issuedAt"][:7] in months for i in invoices.values())
+    if had_payments and not found:
+        result.decide.append(
+            "Mollie took payments but its API has no invoice for its own fees. Any "
+            "BTW on those fees is only in 5b if the purchase file has the invoice."
+        )
+    return found
 
 
 def amount_of(entry, field):
@@ -502,7 +544,7 @@ def amount_of(entry, field):
         raise SystemExit(f"purchase file: {field} is not an amount: {entry}") from None
 
 
-def add_purchases(result, data, months):
+def add_purchases(result, data, months, mollie_invoiced):
     counted, alike = {}, {}
     monthly = [s for s in jobkit.env("BTW_MONTHLY_SUPPLIERS", "Hetzner").split(",") if s]
     found = {(supplier, month): False for supplier in monthly for month in months}
@@ -524,7 +566,7 @@ def add_purchases(result, data, months):
         treatment = entry["treatment"]
         label = f"{jobkit.clean(supplier)} {jobkit.clean(number)} of {jobkit.clean(entry['date'])}"
         key = (supplier.casefold(), re.sub(r"\s", "", number).casefold())
-        if "mollie" in supplier.casefold():
+        if mollie_invoiced and "mollie" in supplier.casefold():
             result.checks.append(f"{label}: left out, Mollie's invoices come from its API.")
             continue
 
@@ -676,6 +718,10 @@ def report(result, quarter, totals, purchases, path):
         "Paymenter's API does not expose credit or debit notes. Check whether any "
         "were issued this quarter and enter them as corrections or by hand."
     )
+    outside = (
+        "Refunds and chargebacks outside Mollie, such as PayPal's, are not visible "
+        "here. Look them up there and enter this quarter's under refunds."
+    )
 
     print(f"# BTW return {quarter}\n")
     print(f"File and pay by {due_date(quarter):%d %B %Y}. Money must have arrived by then.\n")
@@ -697,7 +743,7 @@ def report(result, quarter, totals, purchases, path):
         due = vat["1a"] + vat["4b"]
         print(f"| 5a owed | | {due} |")
         print(f"| To pay (5a - 5b) | | {due - vat['5b']} |")
-        entered = purchases.get("invoices") or purchases.get("corrections")
+        entered = any(purchases.get(k) for k in ("invoices", "corrections", "refunds"))
         if not (entered or result.decide or any(result.lines.values())):
             print("\nNothing to report: file a nil return, it is still mandatory.")
 
@@ -716,7 +762,7 @@ def report(result, quarter, totals, purchases, path):
             print(f"- {vat_id}: {amount:.2f}")
     for title, lines in (
         ("Checks", result.checks),
-        ("To decide", [*result.decide, notes, assumed]),
+        ("To decide", [*result.decide, outside, notes, assumed]),
         *((f"Behind {r}", result.lines[r]) for r in ("1a", "3b", "4b", "5b")),
     ):
         if lines:
@@ -745,10 +791,11 @@ def main():
         )
     totals = apply_eu_threshold(invoices)
     add_sales(result, invoices, months)
-    reconcile_mollie(result, invoices, quarter)
-    add_mollie_invoices(result, months)
+    had_payments, in_mollie = reconcile_mollie(result, invoices, quarter)
+    mollie_invoiced = add_mollie_invoices(result, months, had_payments)
     if purchases is not None:
-        add_purchases(result, purchases, months)
+        add_other_refunds(result, purchases, invoices, in_mollie, months)
+        add_purchases(result, purchases, months, mollie_invoiced)
         add_corrections(result, purchases, quarter)
     report(result, quarter, totals, purchases, path)
 
