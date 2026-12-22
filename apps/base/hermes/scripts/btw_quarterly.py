@@ -13,7 +13,7 @@ The purchase file, amounts excluding BTW as strings:
    "net": "0.00", "vat": "0.00",
    "private": [{"what": "", "net": "0.00", "vat": "0.00"}]}],
  "corrections": [{"quarter": "2026-Q3", "rubriek": "1a | 3b | 4b | 5b",
-   "base": "0.00", "vat": "0.00", "reason": ""}]}
+   "base": "0.00", "vat": "0.00", "reason": "", "vat_id": "for 3b"}]}
 service_month is required for reverse_charge. In corrections, positive amounts
 add to the rubriek.
 """
@@ -193,6 +193,7 @@ class Return:
         self.base = defaultdict(Decimal)
         self.vat = defaultdict(Decimal)
         self.lines = defaultdict(list)
+        self.icp = defaultdict(Decimal)
         self.checks = []
         self.unconfirmed = False
         self.decide = []
@@ -211,6 +212,7 @@ class Return:
         elif invoice["kind"] == "business":
             # Paymenter does not show the tax charged.
             self.unconfirmed = True
+            self.icp[invoice["vat_id"]] += gross
             self.add("3b", gross, ZERO, f"{label} ({invoice['vat_id']})")
         else:
             return False
@@ -581,6 +583,9 @@ def add_corrections(result, data, quarter):
             )
             continue
         for entry in entries:
+            if entry["rubriek"] == "3b":
+                vat_id = jobkit.clean(entry.get("vat_id") or "VAT ID not given")
+                result.icp[f"{vat_id} (correction of {earlier})"] += amount_of(entry, "base")
             result.add(
                 entry["rubriek"],
                 amount_of(entry, "base"),
@@ -645,8 +650,10 @@ def report(result, quarter, totals, purchases, path):
         f"\nEU consumer sales excl. BTW: {totals[year]:.2f} in {year}, "
         f"{totals[year - 1]:.2f} in {year - 1}, threshold {EU_THRESHOLD}."
     )
-    if result.base["3b"]:
-        print("3b also needs an ICP return for the same quarter.")
+    if result.icp:
+        print("\n3b also needs an ICP return for the same quarter, per customer:")
+        for vat_id, amount in sorted(result.icp.items()):
+            print(f"- {vat_id}: {amount:.2f}")
     for title, lines in (
         ("Checks", result.checks),
         ("To decide", [*result.decide, notes, assumed]),

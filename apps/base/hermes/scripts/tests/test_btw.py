@@ -397,6 +397,27 @@ class BtwTest(ScriptTest):
         self.purchases({**entry, "private": [line]})
         self.assertIn("private line", self.run_script("btw_quarterly.py", code=1))
 
+    def test_the_icp_return_is_listed_when_3b_nets_to_zero(self):
+        self.users["3"] = {"country": "Germany", "vat_id": "DE123456789"}
+        self.users["4"] = {"country": "Belgium", "vat_id": "BE0123456789"}
+        number = self.sale("121.00", "4", day="2026-08-05")
+        self.refund(number, "121.00")
+        self.sale("121.00", "3")
+        out = self.report()
+        self.assertEqual(self.row(out, "3b"), "| 3b | 0 (provisional) |  |")
+        self.assertIn("ICP return", out)
+        self.assertIn("- DE123456789: 121.00", out)
+        self.assertIn("- BE0123456789: -121.00", out)
+
+    def test_a_3b_correction_is_in_the_icp_list(self):
+        self.purchases(
+            corrections=[
+                {"quarter": "2026-Q3", "rubriek": "3b", "base": "-50.00", "vat": "0.00",
+                 "vat_id": "DE123456789", "reason": "credit note"}
+            ]
+        )  # fmt: skip
+        self.assertIn("- DE123456789 (correction of 2026-Q3): -50.00", self.report())
+
     def test_pages_and_repeats_are_counted_once(self):
         for _ in range(5):
             self.sale("121.00")
