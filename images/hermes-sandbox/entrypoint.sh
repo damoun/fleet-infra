@@ -11,7 +11,8 @@ elif [ ! -f "$key" ]; then
 	ssh-keygen -q -t ed25519 -N '' -f "$key"
 fi
 
-/usr/local/bin/trust-egress-ca.sh
+# Only Chromium needs it, so a broken ~/.pki must not keep sshd down.
+/usr/local/bin/trust-egress-ca.sh || echo "sandbox: egress CA not trusted by Chromium" >&2
 
 # Chromium's proxy comes from the Playwright CLI, not from HTTPS_PROXY.
 if [ -n "${HTTPS_PROXY:-}" ]; then
