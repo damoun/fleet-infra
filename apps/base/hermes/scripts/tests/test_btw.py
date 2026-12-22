@@ -115,6 +115,7 @@ class BtwTest(ScriptTest):
             "service_month": f"2026-{month:02}",
             "supplier_country": "DE",
             "treatment": "reverse_charge",
+            "currency": "EUR",
             "net": "100.00",
             "vat": "0.00",
             **changes,
@@ -261,6 +262,33 @@ class BtwTest(ScriptTest):
 
     def test_credit_notes_are_left_to_a_person(self):
         self.assertIn("credit or debit notes", self.report())
+
+    def test_another_currency_is_listed_not_counted(self):
+        self.purchases(*self.quarter()[:2], self.hetzner(12, currency="USD"))
+        out = self.report()
+        self.assertEqual(self.row(out, "4b"), "| 4b | 200 | 42 |")
+        self.assertIn("100.00 USD, not counted", out)
+        self.assertNotIn("MISSING", out)
+
+    def test_a_purchase_without_a_currency_fails(self):
+        entry = self.hetzner(10)
+        del entry["currency"]
+        self.purchases(entry)
+        self.assertIn("currency", self.run_script("btw_quarterly.py", code=1))
+
+    def test_greece_may_be_written_el(self):
+        self.purchases(*self.quarter(), self.hetzner(10, number="G-1", supplier_country="el"))
+        self.assertEqual(self.row(self.report(), "4b"), "| 4b | 400 | 84 |")
+
+    def test_an_unknown_country_code_fails(self):
+        for code in ("Germany", "UK", "ZZ", ""):
+            self.purchases(self.hetzner(10, supplier_country=code))
+            out = self.run_script("btw_quarterly.py", code=1)
+            self.assertIn("country code", out)
+
+    def test_the_same_invoice_under_two_names_is_flagged(self):
+        self.purchases(*self.quarter(), self.hetzner(10, supplier="Hetzner Online GmbH"))
+        self.assertIn("same number, date and amount", self.report())
 
     def test_pages_and_repeats_are_counted_once(self):
         for _ in range(5):
