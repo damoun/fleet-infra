@@ -1,0 +1,198 @@
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: pages
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: local-retain
+  resources:
+    requests:
+      storage: 1Gi
+---
+# The volume has three parts: notes (the writer's), out (published copies) and
+# state (name-to-token map). The writer mounts only notes.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pages
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: pages
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: pages
+        edge.damoun.casa/exposed: "true"
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # Creates the parts as this uid; kubelet would create subPaths as root.
+        - name: init
+          image: &nginx docker.io/nginxinc/nginx-unprivileged:1.31-alpine-slim@sha256:a8cb0f33d51fa107c96fd2bd3a71aaf564ec131e9d2bdf8700944f0ed8b170d7
+          command:
+            - /bin/mkdir
+            - -p
+            - /vol/notes/priv
+            - /vol/notes/pub
+            - /vol/out
+            - /vol/state
+          securityContext: &securityContext
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            limits:
+              memory: 32Mi
+          volumeMounts:
+            - name: data
+              mountPath: /vol
+      containers:
+        - name: mcp
+          image: ghcr.io/damoun/notes-mcp:main@sha256:25ff6c5c38875517e32944acf6da0a82f0c31d96d2f6798ac25798586952cede
+          ports:
+            - name: mcp
+              containerPort: 8000
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: mcp
+          securityContext: *securityContext
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            # Each session runs its own server process for up to 15 minutes.
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: data
+              mountPath: /notes
+              subPath: notes
+            - name: mcp-tmp
+              mountPath: /tmp
+        - name: nginx
+          image: *nginx
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: public
+              containerPort: 8081
+          readinessProbe:
+            tcpSocket:
+              port: http
+          securityContext: *securityContext
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/nginx/nginx.conf
+              subPath: nginx.conf
+              readOnly: true
+            - name: data
+              mountPath: /notes
+              subPath: notes
+              readOnly: true
+            - name: data
+              mountPath: /out
+              subPath: out
+              readOnly: true
+            - name: nginx-tmp
+              mountPath: /tmp
+        - name: publisher
+          image: *nginx
+          command:
+            - /bin/sh
+            - /etc/pages/publish.sh
+          env:
+            - name: PUBLIC_BASE_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: pages-url
+                  key: PUBLIC_BASE_URL
+          securityContext: *securityContext
+          resources:
+            requests:
+              cpu: 5m
+              memory: 8Mi
+            limits:
+              memory: 32Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/pages
+              readOnly: true
+            - name: data
+              mountPath: /notes
+              subPath: notes
+            - name: data
+              mountPath: /out
+              subPath: out
+            - name: data
+              mountPath: /state
+              subPath: state
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: pages
+        - name: config
+          configMap:
+            name: pages-config
+        - name: mcp-tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: nginx-tmp
+          emptyDir:
+            sizeLimit: 16Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pages
+spec:
+  selector:
+    app.kubernetes.io/name: pages
+  ports:
+    - name: mcp
+      port: 8000
+      targetPort: mcp
+    - name: http
+      port: 8080
+      targetPort: http
+---
+# The published pages only, for NetBird's reverse proxy. An address from the
+# never-announced pool, and no node ports, so the LAN cannot reach it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: pages-pub
+  labels:
+    lb.damoun.casa/pool: priv
+  annotations:
+    lbipam.cilium.io/ips: 172.28.0.11
+spec:
+  type: LoadBalancer
+  allocateLoadBalancerNodePorts: false
+  selector:
+    app.kubernetes.io/name: pages
+  ports:
+    - name: public
+      port: 80
+      targetPort: public

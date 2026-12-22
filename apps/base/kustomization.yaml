@@ -11,6 +11,7 @@ resources:
   - karakeep
   - mealie
   - o11y-mcp
+  - pages
   - paperless
   - pocket-id
   - proton-bridge
