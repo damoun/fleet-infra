@@ -1,55 +1,50 @@
 from fake import ScriptTest, eur, mollie_page
 
-PATH = "/v2/balances/primary/transactions"
 
-
-def item(number, kind, initial, deductions=None, result=None, created="2026-12-15"):
-    return {
-        "id": f"baltr_{number}",
-        "type": kind,
-        "createdAt": f"{created}T12:00:00+00:00",
-        "initialAmount": eur(initial),
-        "deductions": eur(deductions) if deductions else None,
-        "resultAmount": eur(result or initial),
-    }
+def item(number, amount, day="2026-12-15T12:00:00+00:00", status="paid", stamp="createdAt"):
+    return {"id": str(number), "amount": eur(amount), "status": status, stamp: day}
 
 
 class FinanceTest(ScriptTest):
     def setUp(self):
         super().setUp()
         self.env.update(MOLLIE_API_URL=self.url, MOLLIE_TOKEN="dummy")
+        for kind in ("payments", "refunds", "chargebacks"):
+            self.routes[f"/v2/{kind}"] = lambda q, b, kind=kind: mollie_page(kind, [])
 
     def test_totals_across_pages(self):
-        payment = item(1, "payment", "10.00", "-0.29", "9.71")
+        first = item(1, "10.00", stamp="paidAt")
         pages = {
-            None: mollie_page(
-                "balance_transactions",
-                [payment, item(2, "refund", "-4.00")],
-                f"{self.url}{PATH}?from=baltr_3",
-            ),
-            "baltr_3": mollie_page(
-                "balance_transactions",
+            None: mollie_page("payments", [first], f"{self.url}/v2/payments?from=2"),
+            "2": mollie_page(
+                "payments",
                 [
-                    payment,  # repeated across pages, counted once
-                    item(3, "payment", "20.00", "-0.29", "19.71"),
-                    item(4, "failed-payment-fee", "-0.50"),
-                    item(5, "outgoing-transfer", "-20.00"),
-                    item(6, "payment", "99.00", created="2026-11-30"),
+                    first,  # repeated across pages, counted once
+                    item(2, "20.00", stamp="paidAt"),
+                    item(3, "99.00", "2026-11-30T12:00:00+00:00", stamp="paidAt"),
                     # 1 January in Amsterdam, though still December in UTC.
-                    {**item(7, "payment", "99.00"), "createdAt": "2026-12-31T23:30:00+00:00"},
+                    item(4, "99.00", "2026-12-31T23:30:00+00:00", stamp="paidAt"),
+                    item(5, "99.00", status="expired"),  # never paid
                 ],
             ),
         }
-        self.routes[PATH] = lambda q, b: pages[q.get("from")]
+        self.routes["/v2/payments"] = lambda q, b: pages[q.get("from")]
+        refunds = [item(1, "4.00", status="refunded"), item(2, "9.00", status="failed")]
+        self.routes["/v2/refunds"] = lambda q, b: mollie_page("refunds", refunds)
+        self.routes["/v2/chargebacks"] = lambda q, b: mollie_page("chargebacks", [item(1, "1.00")])
         out = self.run_script("finance_monthly.py")
         self.assertIn("Mollie 2026-12 (EUR)", out)
         self.assertIn("| Payments | 2 | 30.00 |", out)
-        self.assertIn("PayPal payments are not in these figures", out)
         self.assertIn("| Refunds | 1 | -4.00 |", out)
-        self.assertIn("| Fees | | -1.08 |", out)
-        self.assertIn("| Net | | 24.92 |", out)
-        self.assertIn("outgoing-transfer: -20.00", out)
+        self.assertIn("| Chargebacks | 1 | -1.00 |", out)
+        self.assertIn("| Net | | 25.00 |", out)
+        self.assertIn("PayPal payments are not in these figures", out)
+
+    def test_a_month_without_payments(self):
+        out = self.run_script("finance_monthly.py")
+        self.assertIn("| Payments | 0 | 0.00 |", out)
+        self.assertIn("| Refunds | 0 | 0.00 |", out)
 
     def test_an_api_error_is_not_a_zero_month(self):
-        self.routes[PATH] = lambda q, b: (401, {"title": "Unauthorized"})
+        self.routes["/v2/refunds"] = lambda q, b: (401, {"title": "Unauthorized"})
         self.assertIn("HTTP 401", self.run_script("finance_monthly.py", code=1))
