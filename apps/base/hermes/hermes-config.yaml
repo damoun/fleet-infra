@@ -211,8 +211,9 @@ mcp_servers:
         - edit_file
         - append_file
         - create_directory
-  # The same for bots that see personal data: /notes/<name>.html is private and
-  # cannot be published. Give a profile this server or the one above, never both.
+  # The same, in folders of their own, for the bots that see personal data. Give
+  # a profile this server or the one above, never both: the other bots read the
+  # open web and must not see these pages.
   pages-home:
     url: http://pages.pages.svc.cluster.local:8001/notes/mcp
     tools: *pageTools
