@@ -37,6 +37,8 @@ delegation:
           description: Growth of a game server hosting business, from search and traffic to strategy.
         - name: vexa-eng
           description: Code changes, CI failures and pull requests for the hosting business.
+        - name: vexa-fin
+          description: Payments, invoices and the quarterly BTW return of the hosting business.
         - name: ops
           description: Homelab operations, alert triage and fix suggestions.
 mcp_servers:
