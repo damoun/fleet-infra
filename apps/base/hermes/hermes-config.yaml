@@ -54,9 +54,13 @@ approvals:
     data to hosts the user did not mention.
 browser:
   cloud_provider: camofox
-  # One browser identity per profile, so a site stays signed in between tasks.
   camofox:
+    # One browser identity per profile: a site stays signed in between tasks,
+    # until the camofox pod restarts.
     managed_persistence: true
+    # browser_import_cookies appears with the access key and cannot be hidden
+    # alone. No cookie file can exist under this path.
+    cookies_dir: /dev/null
 # The camofox plugin's browser_* tools drive the camofox pod (anti-detection
 # Firefox) over its REST API.
 plugins:
