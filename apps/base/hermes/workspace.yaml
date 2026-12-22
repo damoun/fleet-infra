@@ -53,11 +53,15 @@ spec:
             - |
               # local-path creates the volume root as root 0777.
               mkdir -p -m 0700 /vol/agent
-              curl -fsSL --retry 5 --retry-all-errors -o /opt/rex/rex.tar.gz \
-                https://blob.superlogical.com/download/rex/stable/fd6318a2a8b1aeb29f554dc25d55aaaa8febbdb0/rex-linux-amd64.tar.gz
-              echo "5edbd023e837b88cc376b547ac0c8408091930ba61cb941e5b429da1e22a19ac  /opt/rex/rex.tar.gz" | sha256sum -c -
-              tar -xzf /opt/rex/rex.tar.gz -C /opt/rex rex
-              rm /opt/rex/rex.tar.gz
+              # Kept on the volume, so a restart needs no download.
+              rex=/vol/rex.tar.gz
+              check() { echo "5edbd023e837b88cc376b547ac0c8408091930ba61cb941e5b429da1e22a19ac  $rex" | sha256sum -c -; }
+              check || {
+                curl -fsSL --retry 5 --retry-all-errors -o $rex \
+                  https://blob.superlogical.com/download/rex/stable/fd6318a2a8b1aeb29f554dc25d55aaaa8febbdb0/rex-linux-amd64.tar.gz
+                check
+              }
+              tar -xzf $rex -C /opt/rex rex
           env:
             - name: HTTPS_PROXY
               value: &proxy http://egress-proxy.hermes.svc.cluster.local:8080
@@ -83,12 +87,14 @@ spec:
       containers:
         - name: workspace
           image: *image
-          # The Rex server runs beside sshd, which stays PID 1.
+          # The Rex server runs beside sshd, which stays PID 1. It restarts on
+          # its own, so a Rex failure leaves SSH and its commands running.
           command:
             - /bin/sh
             - -c
             - |
-              rex server run &
+              rm -f /tmp/rex-stopping
+              while [ ! -e /tmp/rex-stopping ]; do rex server run; sleep 5; done &
               exec /usr/local/bin/entrypoint.sh
           env:
             - name: SSH_SETENV
@@ -131,26 +137,14 @@ spec:
           readinessProbe:
             tcpSocket:
               port: ssh
-          # Restart the pod if the Rex server dies.
-          livenessProbe:
-            exec:
-              command:
-                - rex
-                - --autostart=false
-                - server
-                - status
-            initialDelaySeconds: 30
-            periodSeconds: 30
-            timeoutSeconds: 10
           lifecycle:
             # Saves the sessions; they are restored at the next start.
             preStop:
               exec:
                 command:
-                  - rex
-                  - --autostart=false
-                  - server
-                  - stop
+                  - /bin/sh
+                  - -c
+                  - touch /tmp/rex-stopping; rex --autostart=false server stop
           securityContext: *securityContext
           resources:
             requests:
