@@ -198,7 +198,7 @@ mcp_servers:
   # unpublish it.
   pages:
     url: http://pages.pages.svc.cluster.local:8000/notes/mcp
-    tools:
+    tools: &pageTools
       include:
         - list_allowed_directories
         - list_directory
@@ -211,6 +211,11 @@ mcp_servers:
         - edit_file
         - append_file
         - create_directory
+  # The same for bots that see personal data: /notes/<name>.html is private, out
+  # of reach of the bots above, and cannot be published.
+  pages-home:
+    url: http://pages.pages.svc.cluster.local:8001/notes/mcp
+    tools: *pageTools
   # Immich search and tagging, and reel and carousel renders into an album.
   # This list keeps it that way if the server's list grows.
   studio:

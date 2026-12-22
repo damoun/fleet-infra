@@ -393,6 +393,8 @@ spec:
         - ports:
             - port: "8000"
               protocol: TCP
+            - port: "8001"
+              protocol: TCP
     # Sure's MCP, through the injector that holds its token.
     - toEndpoints:
         - matchLabels:
