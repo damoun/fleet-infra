@@ -38,6 +38,7 @@ while sleep "$interval"; do
 	done
 
 	find /home/agent /tmp -mindepth 1 -delete 2>/dev/null
+	/usr/local/bin/trust-egress-ca.sh
 	echo "sandbox: idle for ${idle}s, workspace wiped"
 	wiped=1
 done
