@@ -218,6 +218,25 @@ class BtwTest(ScriptTest):
         self.assertEqual(self.row(out, "1a"), "| 1a | 0 | 0 |")
         self.assertIn("only take it off", out)
 
+    def test_long_lines_are_printed_in_full(self):
+        for _ in range(20):
+            self.payments.append(
+                {
+                    "id": f"tr_unmatched{len(self.payments):02}",
+                    "status": "paid",
+                    "paidAt": "2026-10-10T10:00:00+00:00",
+                    "amount": eur("1.00"),
+                }
+            )
+        out = self.report()
+        for payment in self.payments:
+            self.assertIn(payment["id"], out)
+        self.assertIn("paid, no Paymenter invoice.", out)
+
+    def test_a_long_outside_name_is_cut(self):
+        self.purchases(self.hetzner("2026-10", supplier="x" * 500))
+        self.assertNotIn("x" * 100, self.report())
+
     def test_pages_and_repeats_are_counted_once(self):
         for _ in range(5):
             self.sale("121.00")
