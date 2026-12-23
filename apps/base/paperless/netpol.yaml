@@ -161,11 +161,13 @@ spec:
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: paperless-mcp
-  # Calls without a token run with no rights, but only mcp-auth may call at all.
+  # Calls without a token are refused, but only the token injectors may call at all.
   ingress:
     - fromEndpoints:
         - matchLabels:
             app.kubernetes.io/name: mcp-auth
+        - matchLabels:
+            app.kubernetes.io/name: mcp-auth-ro
       toPorts:
         - ports:
             - port: "3001"
@@ -189,8 +191,12 @@ metadata:
   namespace: paperless
 spec:
   endpointSelector:
-    matchLabels:
-      app.kubernetes.io/name: mcp-auth
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values:
+          - mcp-auth
+          - mcp-auth-ro
   ingress:
     - fromEndpoints:
         - matchLabels:

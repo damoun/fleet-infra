@@ -1,0 +1,26 @@
+# The same injector with the token of a Paperless user that only views the
+# documents shared with it.
+---
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../mcp-auth
+nameSuffix: -ro
+labels:
+  - pairs:
+      app.kubernetes.io/name: mcp-auth-ro
+    includeSelectors: true
+patches:
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: mcp-auth
+        namespace: paperless
+      spec:
+        template:
+          spec:
+            volumes:
+              - name: config
+                secret:
+                  secretName: mcp-auth-ro
