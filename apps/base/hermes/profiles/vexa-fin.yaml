@@ -57,3 +57,4 @@ plugins:
     - sentinel
 mcp_servers:
   - pages-home
+  - paperless-vexa

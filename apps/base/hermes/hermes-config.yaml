@@ -126,6 +126,17 @@ mcp_servers:
   # user it runs as has no delete permission.
   paperless:
     url: http://mcp-auth.paperless.svc.cluster.local:8080/mcp
+  # The business invoices only: Paperless limits this server's user to reading
+  # the documents shared with it.
+  paperless-vexa:
+    url: http://mcp-auth-ro.paperless.svc.cluster.local:8080/mcp
+    tools:
+      include:
+        - search_documents
+        - list_documents
+        - get_document
+        - get_document_content
+        - get_documents
   # Bookmarks: everything except the delete tools.
   karakeep:
     url: http://karakeep-mcp.karakeep.svc.cluster.local:8000/mcp

@@ -404,11 +404,14 @@ spec:
         - ports:
             - port: "8080"
               protocol: TCP
-    # Paperless's MCP, through the injector that holds the Hermes user's token.
+    # Paperless's MCP, through the injectors that hold the users' tokens.
     - toEndpoints:
         - matchLabels:
             io.kubernetes.pod.namespace: paperless
             app.kubernetes.io/name: mcp-auth
+        - matchLabels:
+            io.kubernetes.pod.namespace: paperless
+            app.kubernetes.io/name: mcp-auth-ro
       toPorts:
         - ports:
             - port: "8080"
