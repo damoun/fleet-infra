@@ -10,6 +10,7 @@ resources:
   - egress-proxy-mollie-secret.yaml
   - egress-proxy-paymenter-secret.yaml
   - egress-proxy-gsc-secret.yaml
+  - egress-proxy-cloudflare-secret.yaml
   - egress-proxy-netpol.yaml
   - gateway-ssh-secret.yaml
   - sandbox-host-key-secret.yaml
@@ -57,6 +58,8 @@ patches:
                         name: egress-proxy-paymenter
                     - secret:
                         name: egress-proxy-gsc
+                    - secret:
+                        name: egress-proxy-cloudflare
 # Hashed names: a config change rolls the pod that reads it at start.
 configMapGenerator:
   - name: hermes-config
@@ -73,6 +76,7 @@ configMapGenerator:
       - profile-ops.yaml=profiles/ops.yaml
       - profile.env=profiles/profile.env
       - vve.env=profiles/vve.env
+      - vexa.env=profiles/vexa.env
       - vexa-fin.env=profiles/vexa-fin.env
       - family.env=profiles/family.env
   - name: hermes-scripts

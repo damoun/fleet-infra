@@ -12,6 +12,7 @@ import jobkit
 LAG_DAYS = 3
 TOP = 5
 MIN_CHANGE_PCT = 10
+BOTS = ["Unknown", "Curl", "GoogleBot", "BingBot", "ChromeHeadless"]
 
 
 def search(start, end, dimensions):
@@ -54,6 +55,9 @@ def traffic(start, end):
         "datetime_geq": f"{start.isoformat()}T00:00:00Z",
         "datetime_lt": f"{(end + timedelta(days=1)).isoformat()}T00:00:00Z",
         "requestSource": "eyeball",
+        # Most requests are bots; those posing as a browser remain.
+        "verifiedBotCategory": "",
+        "userAgentBrowser_notin": BOTS,
         "clientRequestHTTPHost_in": jobkit.env("CF_HOSTS").split(","),
     }
     pages = {**filters, "edgeResponseContentTypeName": "html"}
