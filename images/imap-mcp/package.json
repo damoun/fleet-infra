@@ -3,7 +3,7 @@
   "private": true,
   "dependencies": {
     "@ni-c/imap-mcp": "0.7.0",
-    "supergateway": "4.2.2"
+    "supergateway": "4.5.0"
   },
   "overrides": {
     "@hono/node-server": "2.1.8",
