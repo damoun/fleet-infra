@@ -59,6 +59,19 @@ class Hook(unittest.TestCase):
         directive = self.hook(raises)(tool_name="mcp__sure__update_transaction", args={"notes": "x" * 9000})
         self.assertEqual(directive["action"], "approve")
 
+    def test_a_long_page_is_reviewed(self):
+        page = "x" * 9000 + "END"
+        for server in ("pages", "pages_home"):
+            seen = []
+            def complete(messages, **k):
+                seen.append(messages[-1]["content"])
+                return SimpleNamespace(text='{"verdict": "allow", "reason": "ok"}')
+            args = {"path": "/notes/priv/plan.html", "content": page}
+            self.assertIsNone(self.hook(complete)(tool_name=f"mcp__{server}__write_file", args=args))
+            self.assertIn("END", seen[0])
+        args["content"] = "x" * 200_001
+        self.assertEqual(self.hook(complete)(tool_name="mcp__pages__write_file", args=args)["action"], "approve")
+
     def test_unserialisable_args_ask(self):
         loop = {}
         loop["self"] = loop
