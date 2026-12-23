@@ -146,6 +146,21 @@ transforms:
               paths:
                 - /api/v1/admin/invoices
                 - /api/v1/admin/users
+        - source:
+            type: file
+            path: /etc/iron-proxy/secrets/cloudflare
+          replace:
+            proxy_value: proxy-cloudflare
+            match_headers:
+              - Authorization
+            require: true
+          # The analytics API only.
+          rules:
+            - host: api.cloudflare.com
+              methods:
+                - POST
+              paths:
+                - /client/v4/graphql
   # Search Console. The proxy sets the token itself, so clients send none. It
   # also answers every request to Google's OAuth token endpoint with a stub.
   - name: gcp_auth
