@@ -9,6 +9,7 @@ resources:
   - egress-proxy-github-secret.yaml
   - egress-proxy-mollie-secret.yaml
   - egress-proxy-paymenter-secret.yaml
+  - egress-proxy-gsc-secret.yaml
   - egress-proxy-netpol.yaml
   - gateway-ssh-secret.yaml
   - sandbox-host-key-secret.yaml
@@ -54,6 +55,8 @@ patches:
                         name: egress-proxy-mollie
                     - secret:
                         name: egress-proxy-paymenter
+                    - secret:
+                        name: egress-proxy-gsc
 # Hashed names: a config change rolls the pod that reads it at start.
 configMapGenerator:
   - name: hermes-config
