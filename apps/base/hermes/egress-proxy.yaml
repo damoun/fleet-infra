@@ -146,3 +146,31 @@ transforms:
               paths:
                 - /api/v1/admin/invoices
                 - /api/v1/admin/users
+  # Search Console. The proxy sets the token itself, so clients send none. It
+  # also answers every request to Google's OAuth token endpoint with a stub.
+  - name: gcp_auth
+    config:
+      keyfile_path: /etc/iron-proxy/secrets/gsc.json
+      scopes:
+        - https://www.googleapis.com/auth/webmasters
+      rules:
+        - host: searchconsole.googleapis.com
+          methods:
+            - GET
+          paths:
+            - /webmasters/v3/sites
+        # Exact paths: a method override header could turn a POST into a DELETE.
+        - host: searchconsole.googleapis.com
+          methods:
+            - POST
+          paths:
+            - /webmasters/v3/sites/sc-domain:vexa.host/searchAnalytics/query
+            - /v1/urlInspection/index:inspect
+        # Sitemaps only: DELETE on the site itself would drop the property.
+        - host: searchconsole.googleapis.com
+          methods:
+            - GET
+            - PUT
+            - DELETE
+          paths:
+            - /webmasters/v3/sites/sc-domain:vexa.host/sitemaps/*
