@@ -48,7 +48,7 @@ spec:
       # Replaces the image's s6 stage2 setup, which needs root.
       initContainers:
         - name: init
-          image: &image ghcr.io/damoun/hermes-agent:main@sha256:6c5f81ea3747d7c30f3599adbbcc99c0c99106306517fc35f88e65df399d053d
+          image: &image ghcr.io/damoun/hermes-agent:main@sha256:c75324259ae240ea1685a08e0027d4e91128744f152f494aa0a84d1691b3f8cc
           command:
             - /bin/sh
             - -ec
