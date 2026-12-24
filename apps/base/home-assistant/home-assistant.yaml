@@ -46,7 +46,7 @@ spec:
       enableServiceLinks: false
       initContainers:
         - name: init
-          image: &image ghcr.io/damoun/home-assistant:main@sha256:53b2d39672374fad18b6998f94bfc25f0cf3a973fd38a6c33d5d2bf7601ca07a
+          image: &image ghcr.io/damoun/home-assistant:main@sha256:78461ea0ac636134f79c8e5aab6318448d99fd72c14ea8f020804d2e20779148
           command:
             - /bin/sh
             - -ec
