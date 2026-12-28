@@ -26,7 +26,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mcp
-          image: ghcr.io/damoun/karakeep-mcp:main@sha256:88a079495fae1c6535bd6750921c693a06120092bea618727eb3b985819a8b69
+          image: ghcr.io/damoun/karakeep-mcp:main@sha256:125bf662f2f38ba9a5c0b93eb7c1e6bd463b8d86ad1e9a2b5bbb6f6db3ae6130
           env:
             - name: KARAKEEP_API_ADDR
               value: http://karakeep.karakeep.svc.cluster.local:3000
