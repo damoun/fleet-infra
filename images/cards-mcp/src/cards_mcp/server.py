@@ -223,7 +223,7 @@ async def list_radar(limit: Annotated[int, Field(ge=1, le=20)] = 10) -> str:
     """Watched cards that reached their target, then cards in the price band that moved.
 
     Each has a maximum price to pay for a near mint English copy from a private seller, and
-    search links for the owner to open. Never open the links yourself. A card that was sent is
+    search links for the owner. Open one only when the owner asks for it. A card that was sent is
     left out for 14 days. sales_days (days with a sale, out of the last two weeks) is null until
     a week of price files is stored. max_buy_price is null when a watched card leaves no profit.
     An empty list means nothing to report.
