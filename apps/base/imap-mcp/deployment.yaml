@@ -27,7 +27,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mcp
-          image: &image ghcr.io/damoun/imap-mcp:main@sha256:5649c1c3d547c61b51e3a2e1d67dbef095e23e2e23e504602791b8ecf4a30a23
+          image: &image ghcr.io/damoun/imap-mcp:main@sha256:af4f027b92568d64a90844dda4d5a74d1c0e53973262a413ed58ffae31dd993a
           env:
             - name: IMAP_READ_ONLY
               value: "false"
