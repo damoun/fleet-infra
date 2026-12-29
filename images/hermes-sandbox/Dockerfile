@@ -97,7 +97,7 @@ RUN python3 -m venv --system-site-packages /opt/venv \
 COPY --from=tools /out/ /usr/local/bin/
 
 # renovate: datasource=npm depName=@anthropic-ai/claude-code
-ARG CLAUDE_CODE_VERSION=2.1.323
+ARG CLAUDE_CODE_VERSION=2.1.352
 ADD --chmod=755 --checksum=sha256:604d29a6869409106b6a1110bdadcc8b72e8654a5a865d23258f938a696e348e https://downloads.claude.ai/claude-code-releases/${CLAUDE_CODE_VERSION}/linux-x64/claude /usr/local/bin/claude
 
 COPY --from=playwright /usr/local/bin/node /usr/local/bin/node
