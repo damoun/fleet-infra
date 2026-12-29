@@ -87,7 +87,7 @@ configMapGenerator:
       - scripts/jobkit.py
       - scripts/finance_monthly.py
       - scripts/growth_weekly.py
-      - scripts/usage_weekly.py
+      - scripts/usage_monthly.py
       - scripts/btw_quarterly.py
       - scripts/btw_remind.py
   - name: egress-proxy
