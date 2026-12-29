@@ -342,6 +342,7 @@ def test_identify_is_cached(store):
     first = asyncio.run(client.identify(273918, "Zubat [Supersonic | Leech Life]"))
     assert (first["name"], first["number"], first["set"]) == ("Zubat", "57", "Fossil")
     assert first["french"] == "Nosferapti"
+    assert (first["variants"], first["others"]) == (["Normal", "Normal 1st Edition"], [])
     requests = len(seen)
     assert asyncio.run(client.identify(273918, "Zubat")) == first and len(seen) == requests
     assert asyncio.run(client.identify(5, "Zubat [Bite]")) is None
@@ -428,6 +429,16 @@ def test_lot_price_needs_a_value_for_unpriced_cards(server):
     assert [i["price"] for i in bought["items"]] == ["10.00", "190.00"]
     again = call(server.add_purchase, cards=[raw], **arguments)
     assert any("recorded before" in w for w in again["warnings"])
+
+
+def test_radar_names_the_print_and_the_other_versions(server):
+    load(server, guide(1, trend=43, avg1=36, avg7=36, avg30=48), guide(2, avg30=3.77))
+    others = [{"product_id": 2, "variants": ["holo"]}]
+    known = {"name": "Zubat", "number": "8", "set": "x", "french": None}
+    server.store.save_card(1, known | {"variants": ["holo stamped"], "others": others})
+    [card] = call(server.list_radar)["cards"]
+    assert card["variants"] == ["holo stamped"]
+    assert card["other_versions"] == [{"product_id": 2, "variants": ["holo"], "avg30": 3.77}]
 
 
 def test_radar_survives_a_failing_lookup(server, monkeypatch):

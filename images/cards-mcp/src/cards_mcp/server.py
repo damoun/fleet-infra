@@ -226,6 +226,8 @@ async def list_radar(limit: Annotated[int, Field(ge=1, le=20)] = 10) -> str:
     search links for the owner. Open one only when the owner asks for it. A card that was sent is
     left out for 14 days. sales_days (days with a sale, out of the last two weeks) is null until
     a week of price files is stored. max_buy_price is null when a watched card leaves no profit.
+    The prices are for the print in variants only. other_versions have the same name and number but
+    their own price: always tell the owner which print is meant and what the others are worth.
     An empty list means nothing to report.
     """
     s, today = store.settings(), date.today()
@@ -274,6 +276,11 @@ async def list_radar(limit: Annotated[int, Field(ge=1, le=20)] = 10) -> str:
             "name": card["name"],
             "number": card.get("number"),
             "set": card.get("set"),
+            "variants": card.get("variants"),
+            "other_versions": [
+                other | {"avg30": (store.price(other["product_id"]) or {}).get("avg30")}
+                for other in card.get("others", [])
+            ],
             **{k: price[k] for k in ("trend", "avg7", "avg30")},
             "sales_days": days,
             "max_buy_price": maximum,
