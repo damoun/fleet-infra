@@ -11,6 +11,7 @@ resources:
   - egress-proxy-paymenter-secret.yaml
   - egress-proxy-gsc-secret.yaml
   - egress-proxy-cloudflare-secret.yaml
+  - egress-proxy-lumo-secret.yaml
   - egress-proxy-netpol.yaml
   - gateway-ssh-secret.yaml
   - sandbox-host-key-secret.yaml
@@ -60,6 +61,8 @@ patches:
                         name: egress-proxy-gsc
                     - secret:
                         name: egress-proxy-cloudflare
+                    - secret:
+                        name: egress-proxy-lumo
 # Hashed names: a config change rolls the pod that reads it at start.
 configMapGenerator:
   - name: hermes-config

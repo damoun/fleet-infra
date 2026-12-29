@@ -98,7 +98,7 @@ spec:
               exec /usr/local/bin/entrypoint.sh
           env:
             - name: SSH_SETENV
-              value: CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC REX_RUNTIME_DIR HTTPS_PROXY HTTP_PROXY NO_PROXY SSL_CERT_FILE CURL_CA_BUNDLE REQUESTS_CA_BUNDLE NODE_EXTRA_CA_CERTS GIT_SSL_CAINFO CLAUDE_CODE_OAUTH_TOKEN GH_TOKEN MOLLIE_TOKEN PAYMENTER_TOKEN PAYMENTER_URL
+              value: CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC REX_RUNTIME_DIR HTTPS_PROXY HTTP_PROXY NO_PROXY SSL_CERT_FILE CURL_CA_BUNDLE REQUESTS_CA_BUNDLE NODE_EXTRA_CA_CERTS GIT_SSL_CAINFO CLAUDE_CODE_OAUTH_TOKEN GH_TOKEN LUMO_API_KEY MOLLIE_TOKEN PAYMENTER_TOKEN PAYMENTER_URL
             # Claude Code makes some calls without its token. The proxy refuses
             # them, which fires EgressSecretBypass.
             - name: CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC
@@ -136,6 +136,8 @@ spec:
               value: sk-ant-oat01-proxy-claude
             - name: GH_TOKEN
               value: proxy-github
+            - name: LUMO_API_KEY
+              value: proxy-lumo
             # For the scripts in /opt/hermes-scripts.
             - name: MOLLIE_TOKEN
               value: proxy-mollie
