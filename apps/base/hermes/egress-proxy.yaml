@@ -161,6 +161,21 @@ transforms:
                 - POST
               paths:
                 - /client/v4/graphql
+        - source:
+            type: file
+            path: /etc/iron-proxy/secrets/lumo
+          replace:
+            proxy_value: proxy-lumo
+            match_headers:
+              - Authorization
+            require: true
+          # Lumo Code reads the public model list from lumo.proton.me instead.
+          rules:
+            - host: lumo-api.proton.me
+              methods:
+                - POST
+              paths:
+                - /v1/chat/completions
   # Search Console. The proxy sets the token itself, so clients send none. It
   # also answers every request to Google's OAuth token endpoint with a stub.
   - name: gcp_auth
