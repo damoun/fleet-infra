@@ -62,7 +62,14 @@ def product_ids(card: dict) -> dict[int, list[str]]:
     for variant in card.get("variants_detailed") or []:
         product = (variant.get("thirdParty") or {}).get("cardmarket")
         if product:
-            parts = [variant.get("type"), variant.get("subtype"), *(variant.get("stamp") or [])]
+            size = variant.get("size")
+            parts = [
+                variant.get("type"),
+                variant.get("subtype"),
+                variant.get("foil"),
+                *(variant.get("stamp") or []),
+                size if size != "standard" else None,
+            ]
             label = " ".join(p for p in parts if p)
             if label not in found.setdefault(product, []):
                 found[product].append(label)
@@ -128,8 +135,8 @@ class Tcgdex:
                             "set": found["set"]["name"],
                             "variants": variants,
                             "others": [
-                                {"product_id": other, "variants": variants}
-                                for other, variants in products.items()
+                                {"product_id": other, "variants": other_variants}
+                                for other, other_variants in products.items()
                                 if other != product
                             ],
                         },

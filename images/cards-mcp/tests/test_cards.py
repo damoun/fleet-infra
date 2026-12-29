@@ -330,6 +330,30 @@ def test_find_filters_by_number_and_lists_products(store):
     assert seen == ["/v2/en/cards", "/v2/en/cards/base3-57"]
 
 
+def test_identify_tells_the_prints_apart(store):
+    variants = [
+        {"type": "reverse", "size": "standard", "thirdParty": {"cardmarket": 1}},
+        {
+            "type": "reverse",
+            "foil": "pokeball",
+            "size": "standard",
+            "thirdParty": {"cardmarket": 2},
+        },
+        {"type": "holo", "size": "jumbo", "thirdParty": {"cardmarket": 3}},
+    ]
+    card = CARD | {"variants_detailed": variants}
+    transport = httpx.MockTransport(
+        lambda r: httpx.Response(200, json=[card] if r.url.path.endswith("/cards") else card)
+    )
+    client = sources.Tcgdex(store, httpx.AsyncClient(transport=transport))
+    found = asyncio.run(client.identify(2, "Zubat"))
+    assert found["variants"] == ["reverse pokeball"]
+    assert found["others"] == [
+        {"product_id": 1, "variants": ["reverse"]},
+        {"product_id": 3, "variants": ["holo jumbo"]},
+    ]
+
+
 def test_only_phone_game_cards_are_left_out():
     ids = ["A2b-012", "P-A-001", "B1-3", "SV2a-025", "S12-024", "PMCG1-1", "base1-4"]
     kept = [i for i in ids if not sources.POCKET.match(i)]
@@ -432,13 +456,19 @@ def test_lot_price_needs_a_value_for_unpriced_cards(server):
 
 
 def test_radar_names_the_print_and_the_other_versions(server):
-    load(server, guide(1, trend=43, avg1=36, avg7=36, avg30=48), guide(2, avg30=3.77))
+    load(
+        server,
+        guide(1, trend=43, avg1=36, avg7=36, avg30=48),
+        guide(2, avg30=3.77, **{"avg30-holo": 5}),
+    )
     others = [{"product_id": 2, "variants": ["holo"]}]
     known = {"name": "Zubat", "number": "8", "set": "x", "french": None}
     server.store.save_card(1, known | {"variants": ["holo stamped"], "others": others})
     [card] = call(server.list_radar)["cards"]
     assert card["variants"] == ["holo stamped"]
-    assert card["other_versions"] == [{"product_id": 2, "variants": ["holo"], "avg30": 3.77}]
+    assert card["other_versions"] == [
+        {"product_id": 2, "variants": ["holo"], "avg30": 3.77, "avg30_holo": 5}
+    ]
 
 
 def test_radar_survives_a_failing_lookup(server, monkeypatch):
