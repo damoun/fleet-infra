@@ -1,4 +1,4 @@
-"""Which cards moved, and where to look for them. Links are only written, never opened."""
+"""Which cards moved, and where to look for them. This server only writes the links."""
 
 import re
 from decimal import Decimal
