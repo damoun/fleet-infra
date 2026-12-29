@@ -62,7 +62,14 @@ def product_ids(card: dict) -> dict[int, list[str]]:
     for variant in card.get("variants_detailed") or []:
         product = (variant.get("thirdParty") or {}).get("cardmarket")
         if product:
-            parts = [variant.get("type"), variant.get("subtype"), *(variant.get("stamp") or [])]
+            size = variant.get("size")
+            parts = [
+                variant.get("type"),
+                variant.get("subtype"),
+                variant.get("foil"),
+                *(variant.get("stamp") or []),
+                size if size != "standard" else None,
+            ]
             label = " ".join(p for p in parts if p)
             if label not in found.setdefault(product, []):
                 found[product].append(label)
@@ -117,7 +124,8 @@ class Tcgdex:
                 return None
             # There is no search by product, so keep every product met on the way.
             for found in await self._cards("en", briefs):
-                for product in product_ids(found):
+                products = product_ids(found)
+                for product, variants in products.items():
                     self.store.save_card(
                         product,
                         {
@@ -125,6 +133,12 @@ class Tcgdex:
                             "name": found["name"],
                             "number": found["localId"],
                             "set": found["set"]["name"],
+                            "variants": variants,
+                            "others": [
+                                {"product_id": other, "variants": other_variants}
+                                for other, other_variants in products.items()
+                                if other != product
+                            ],
                         },
                     )
             if not (card := self.store.card(product_id)):
