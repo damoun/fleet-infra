@@ -241,6 +241,28 @@ mcp_servers:
         - create_reel
         - create_carousel
         - job_status
+  # Card prices, deal verdicts and the resale ledger. No delete: entries are
+  # voided and keep their history.
+  cards:
+    url: http://cards-mcp.cards-mcp.svc.cluster.local:8000/mcp
+    tools:
+      include:
+        - find_card
+        - get_price
+        - preview_deal
+        - preview_lot
+        - list_radar
+        - watch_card
+        - unwatch_card
+        - add_purchase
+        - update_item
+        - record_sale
+        - list_stock
+        - get_item_history
+        - list_price_changes
+        - get_quarter_report
+        - get_settings
+        - set_settings
 streaming:
   enabled: false
 # Search only; web_extract keeps its own backend.
