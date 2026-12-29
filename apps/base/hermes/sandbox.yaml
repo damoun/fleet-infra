@@ -27,7 +27,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: sandbox
-          image: ghcr.io/damoun/hermes-sandbox:main@sha256:8e266772eb0ab64ad9680622840fd03363683c7a41f962c6ba08c9c18fed8675
+          image: ghcr.io/damoun/hermes-sandbox:main@sha256:a2c74ebe482a318e2199fcae6bfb69e22b79f2559432a77ce6d0e37866e2f4ee
           env:
             - name: SSH_SETENV
               value: HTTPS_PROXY HTTP_PROXY NO_PROXY SSL_CERT_FILE CURL_CA_BUNDLE REQUESTS_CA_BUNDLE NODE_EXTRA_CA_CERTS OBSIDIAN_VAULT_PATH
