@@ -26,7 +26,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mcp
-          image: ghcr.io/damoun/notes-mcp:main@sha256:25ff6c5c38875517e32944acf6da0a82f0c31d96d2f6798ac25798586952cede
+          image: ghcr.io/damoun/notes-mcp:main@sha256:35336ef1c70d89f0fe25b2123a46c8605ee2c9479e9b3c59e8353d9a410c53fc
           env:
             - name: NOTES_DIR
               valueFrom:
