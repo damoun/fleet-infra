@@ -1,0 +1,431 @@
+"""MCP server: card prices, deal verdicts and the ledger of a card resale business."""
+
+import logging
+import os
+import threading
+from datetime import date, timedelta
+from decimal import Decimal
+from pathlib import Path
+from typing import Annotated, Any
+
+import httpx
+from mcp.server.fastmcp import FastMCP
+from pydantic import Field
+from pydantic_core import to_json
+from starlette.requests import Request
+from starlette.responses import PlainTextResponse
+
+from . import deals, radar, reports, sources
+from .models import (
+    Condition,
+    Item,
+    Language,
+    LotCard,
+    Money,
+    NewCard,
+    Platform,
+    Sale,
+    SellerType,
+    Settings,
+)
+from .store import Store
+
+# A card stays out of the radar for this long after it was sent.
+QUIET_DAYS = 14
+# TCGdex cannot name every product; ask again after this long.
+UNKNOWN_DAYS = 30
+# Names looked up per radar run. The answers are cached, so later runs go further.
+MAX_LOOKUPS = 25
+# From this amount per seller, a purchase needs a signed purchase statement.
+STATEMENT_FROM = Decimal(500)
+
+store = Store(Path(os.environ.get("DATA_DIR", "/data")) / "cards.db")
+tcgdex = sources.Tcgdex(store, httpx.AsyncClient(timeout=30))
+
+mcp = FastMCP(
+    "cards",
+    instructions=(
+        "Prices, deal verdicts and ledger for buying and reselling trading cards, in euros. "
+        "find_card gives the product_id that the other tools need. All amounts come from these "
+        "tools: never calculate or estimate one yourself. Prices are Cardmarket averages over "
+        "all conditions and languages, adjusted by estimated factors in get_settings. "
+        "Never store names, addresses or other personal details of buyers and sellers."
+    ),
+    host="0.0.0.0",
+    port=8000,
+    stateless_http=True,
+)
+
+
+def text(value: Any) -> str:
+    return to_json(value).decode()
+
+
+def priced(product_id: int) -> dict:
+    price = store.price(product_id)
+    if not price:
+        raise ValueError(f"no price for product {product_id}; use a product_id from find_card")
+    return price
+
+
+def referenced(product_id: int, reverse: bool) -> Decimal:
+    reference = deals.reference(priced(product_id), reverse)
+    if reference is None:
+        raise ValueError(
+            f"Cardmarket has no recent sales of product {product_id}; pass expected_sale"
+        )
+    return reference
+
+
+def prices_date() -> str:
+    return (store.meta("prices_created") or "no price file loaded yet")[:10]
+
+
+@mcp.custom_route("/healthz", methods=["GET"])
+async def healthz(_: Request) -> PlainTextResponse:
+    return PlainTextResponse("ok")
+
+
+@mcp.tool(structured_output=False)
+async def find_card(name: str, language: Language, number: str | None = None) -> str:
+    """Find a card's product_id.
+
+    name is as printed, in the card's language. number is the collector number as printed, with
+    the set total when readable: "4/102" is much more precise than "4". A card can have several
+    products (first edition, shadowless, stamped): compare the variants with the photo.
+    """
+    cards = await tcgdex.find(name, number, language)
+    return text([
+        {
+            "name": card["name"],
+            "number": card["localId"],
+            "set": card["set"]["name"],
+            "rarity": card.get("rarity"),
+            "image": f"{card['image']}/high.webp" if card.get("image") else None,
+            "products": [
+                {"product_id": product, "variants": variants}
+                for product, variants in sources.product_ids(card).items()
+            ],
+        }
+        for card in cards[:20]
+    ])  # fmt: skip
+
+
+@mcp.tool(structured_output=False)
+async def price_card(product_id: int, reverse: bool = False) -> str:
+    """Cardmarket's trend and 1, 7 and 30-day average sale prices, with the date of the file.
+
+    reference is the cautious price that every verdict starts from. reverse is for reverse holos.
+    """
+    price = priced(product_id)
+    suffix = "_holo" if reverse else ""
+    return text({
+        "name": price["name"],
+        **{k: price[k + suffix] for k in ("trend", "avg1", "avg7", "avg30")},
+        "reference": deals.reference(price, reverse),
+        "prices_of": prices_date(),
+        "cardmarket": radar.cardmarket_link(product_id),
+    })  # fmt: skip
+
+
+@mcp.tool(structured_output=False)
+async def evaluate_deal(
+    condition: Condition,
+    language: Language,
+    seller_type: SellerType,
+    product_id: int | None = None,
+    price: Money | None = None,
+    extra_costs: Money = Decimal(0),
+    reverse: bool = False,
+    platform: Platform | None = None,
+    expected_sale: Money | None = None,
+) -> str:
+    """Verdict on buying one card: buy or pass, with the maximum price to pay.
+
+    price is what the seller asks; without it only the maximum is given. extra_costs are postage
+    and buyer protection. platform is where it would be resold (chosen by value if left out).
+    seller_type private or margin_dealer pays BTW on the margin only, btw_dealer on the full price.
+    Graded and first edition cards are not priced by Cardmarket's file: ask for recent sales of
+    the same card and grade, and pass their typical price as expected_sale.
+    """
+    s = store.settings()
+    if expected_sale is not None:
+        sale, resale = expected_sale, platform or "cardmarket"
+    elif product_id is not None:
+        reference = referenced(product_id, reverse)
+        resale = platform or deals.platform_for(reference, condition, language, s)
+        sale = deals.sale_price(reference, condition, language, resale, s)
+    else:
+        raise ValueError("pass a product_id, or expected_sale for a graded card")
+    result = deals.evaluate([(sale, resale)], price, extra_costs, seller_type, s)
+    return text(result | {"resell_on": resale, "prices_of": prices_date()})
+
+
+@mcp.tool(structured_output=False)
+async def evaluate_lot(
+    cards: Annotated[list[LotCard], Field(min_length=1, max_length=200)],
+    seller_type: SellerType,
+    price: Money | None = None,
+    extra_costs: Money = Decimal(0),
+) -> str:
+    """Verdict on buying several cards for one price.
+
+    List only cards that are readable in the photo. Cards too cheap to sell alone, or without a
+    price, count as 0 and are listed under ignored.
+    """
+    s = store.settings()
+    sales, ignored = [], []
+    for card in cards:
+        guide = store.price(card.product_id)
+        reference = deals.reference(guide, card.reverse) if guide else None
+        sale = deals.ZERO
+        if reference is not None:
+            resale = deals.platform_for(reference, card.condition, card.language, s)
+            sale = deals.sale_price(reference, card.condition, card.language, resale, s)
+        if sale < s.min_single_price or sale == 0:
+            ignored.append({"product_id": card.product_id, "price": sale})
+        else:
+            sales += [(sale, resale)] * card.quantity
+    result = deals.evaluate(sales, price, extra_costs, seller_type, s)
+    return text(
+        result | {"cards_counted": len(sales), "ignored": ignored, "prices_of": prices_date()}
+    )
+
+
+@mcp.tool(structured_output=False)
+async def watch_card(product_id: int, target: Money) -> str:
+    """Have the radar report this card when its Cardmarket reference is at or below target."""
+    priced(product_id)
+    store.watch(product_id, str(target))
+    return "ok"
+
+
+@mcp.tool(structured_output=False)
+async def unwatch_card(product_id: int) -> str:
+    """Stop watching a card."""
+    store.unwatch(product_id)
+    return "ok"
+
+
+@mcp.tool(name="radar", structured_output=False)
+async def run_radar(limit: Annotated[int, Field(ge=1, le=20)] = 10) -> str:
+    """Watched cards that reached their target, then cards in the price band that moved.
+
+    Each has a maximum price to pay for a near mint English copy from a private seller, and
+    search links for the owner to open. Never open the links yourself. A card that was sent is
+    left out for 14 days. sales_days (days with a sale, out of the last two weeks) is null until
+    a week of price files is stored. max_buy_price is null when a watched card leaves no profit.
+    An empty list means nothing to report.
+    """
+    s, today = store.settings(), date.today()
+    watches = store.watches()
+    sent = store.sent_since((today - timedelta(days=QUIET_DAYS)).isoformat())
+    unknown = store.unknown_since((today - timedelta(days=UNKNOWN_DAYS)).isoformat())
+    found = []
+    for product_id, target in watches.items():
+        price = store.price(product_id)
+        reference = deals.reference(price) if price else None
+        if reference is not None and reference <= Decimal(target) and product_id not in sent:
+            found.append(("watch", price, None))
+    band = store.band(float(s.band_low), float(s.band_high))
+    found += radar.candidates(band, store.history(14), sent | unknown | watches.keys())
+
+    result, lookups = [], 0
+    for kind, price, days in found:
+        if len(result) == limit:
+            break
+        product_id = price["product_id"]
+        reference = deals.reference(price)
+        resale = deals.platform_for(reference, "NM", "en", s)
+        sale = deals.sale_price(reference, "NM", "en", resale, s)
+        maximum = deals.evaluate([(sale, resale)], None, deals.ZERO, "private", s)["max_buy_price"]
+        if kind != "watch" and (maximum or 0) * 100 < reference * s.radar_min_share_pct:
+            continue
+        if not store.card(product_id):
+            if lookups == MAX_LOOKUPS:
+                continue
+            lookups += 1
+        card = await tcgdex.identify(product_id, price["name"])
+        if not card:
+            store.mark_unknown(product_id, today.isoformat())
+            if kind != "watch":
+                continue
+            card = {"name": radar.plain_name(price["name"])}
+        # A watched card is searched up to its target.
+        ceiling = Decimal(watches[product_id]) if kind == "watch" else maximum
+        result.append({
+            "signal": kind,
+            "product_id": product_id,
+            "name": card["name"],
+            "number": card.get("number"),
+            "set": card.get("set"),
+            **{k: price[k] for k in ("trend", "avg7", "avg30")},
+            "sales_days": days,
+            "max_buy_price": maximum,
+            "cardmarket": radar.cardmarket_link(product_id),
+            "search": radar.links(card["name"], card.get("number"), ceiling, card.get("french")),
+        })  # fmt: skip
+        store.mark_sent(product_id, today.isoformat())
+    return text({"prices_of": prices_date(), "cards": result})
+
+
+@mcp.tool(structured_output=False)
+async def add_purchase(
+    cards: Annotated[list[NewCard], Field(min_length=1, max_length=200)],
+    price: Money,
+    purchase_date: date,
+    purchase_platform: str,
+    seller_type: SellerType,
+    extra_costs: Money = Decimal(0),
+    input_btw: Money = Decimal(0),
+    order_ref: str | None = None,
+) -> str:
+    """Record bought cards, one entry per physical card.
+
+    price is the total for all cards; with several cards it is split by market value.
+    seller_type own_collection is for the owner's private cards from before the business.
+    input_btw is the Dutch BTW on a btw_dealer's invoice. order_ref is the platform's order
+    number, never a name.
+    """
+    if input_btw and seller_type != "btw_dealer":
+        raise ValueError("input_btw is only for seller_type btw_dealer")
+    weights = []
+    for card in cards:
+        guide = store.price(card.product_id) if card.product_id else None
+        weights.append((deals.reference(guide, card.reverse) if guide else None) or deals.ZERO)
+    shares = zip(
+        *(deals.allocate(total, weights) for total in (price, extra_costs, input_btw)), strict=True
+    )
+    items = store.add_items([
+        Item(
+            **card.model_dump(),
+            purchase_date=purchase_date,
+            purchase_platform=purchase_platform,
+            purchase_ref=order_ref,
+            seller_type=seller_type,
+            price=share,
+            extra_costs=extra,
+            input_btw=btw,
+        )
+        for card, (share, extra, btw) in zip(cards, shares, strict=True)
+    ])  # fmt: skip
+    result: dict[str, Any] = {
+        "items": [{"id": i.id, "name": i.name, "price": i.price} for i in items]
+    }
+    if seller_type == "private" and price >= STATEMENT_FROM:
+        result["warning"] = (
+            "500 euros or more from one private seller: keep a signed inkoopverklaring."
+        )
+    return text(result)
+
+
+@mcp.tool(structured_output=False)
+async def update_item(item_id: int, changes: dict[str, Any]) -> str:
+    """Correct an item, or record its listing. The previous values stay in its history.
+
+    To list a card: listed_on (cardmarket or vinted), listed_price and listed_date. void: true
+    takes a mistaken entry out of all figures; there is no delete. sale: null undoes a sale, for
+    example after a return. Changing a sale of an earlier quarter changes that quarter's BTW.
+    """
+    if "id" in changes:
+        raise ValueError("id cannot change")
+    item = store.item(item_id)
+    updated = Item.model_validate(item.model_dump() | changes)
+    if updated.listed_on and updated.listed_price is None:
+        raise ValueError("listed_on needs listed_price")
+    store.save_item(updated, "update")
+    result: dict[str, Any] = {"item": updated}
+    this_quarter = reports.quarter_of(date.today())
+    if (
+        item.sale
+        and item.sale != updated.sale
+        and reports.quarter_of(item.sale.date) != this_quarter
+    ):
+        result["warning"] = "This sale was in an earlier quarter: check if its BTW return changes."
+    return text(result)
+
+
+@mcp.tool(structured_output=False)
+async def record_sale(item_id: int, sale: Sale) -> str:
+    """Record the sale of one item, with the real fee and postage. Returns its BTW and profit.
+
+    order_ref is the platform's order number, never a name.
+    """
+    item = store.item(item_id)
+    if item.void or item.sale:
+        raise ValueError(f"item {item_id} is already {'void' if item.void else 'sold'}")
+    item = item.model_copy(update={"sale": sale})
+    store.save_item(item, "sale")
+    return text({"id": item_id, "btw": deals.item_vat(item), "profit": deals.item_profit(item)})
+
+
+@mcp.tool(structured_output=False)
+async def list_stock() -> str:
+    """Unsold cards: cost, where they are listed and how many days they have been held."""
+    stock = [i for i in store.items() if not i.void and not i.sale]
+    return text({
+        "cards": len(stock),
+        "invested": sum((i.price + i.extra_costs for i in stock), deals.ZERO),
+        "items": [
+            {
+                **i.model_dump(exclude={"sale", "void", "input_btw"}, exclude_none=True),
+                "days_held": (date.today() - i.purchase_date).days,
+            }
+            for i in stock
+        ],
+    })  # fmt: skip
+
+
+@mcp.tool(structured_output=False)
+async def item_history(item_id: int) -> str:
+    """Every recorded state of an item, oldest first."""
+    return text(store.events(item_id))
+
+
+@mcp.tool(structured_output=False)
+async def reprice_list() -> str:
+    """Listed cards whose price should change by more than 10% and 1 euro.
+
+    The owner changes the prices on the site; record each one with update_item afterwards.
+    """
+    items = store.items()
+    ids = {i.product_id for i in items if i.product_id}
+    prices = {i: p for i in ids if (p := store.price(i))}
+    changes = reports.reprice(items, prices, store.settings())
+    return text({"prices_of": prices_date(), "changes": changes})
+
+
+@mcp.tool(structured_output=False)
+async def quarter_report(quarter: str) -> str:
+    """Purchases, sales, profit and BTW figures of a quarter such as 2027-Q1, with a CSV.
+
+    BTW is given for both margin scheme methods. Which one applies is for the owner or a tax
+    adviser to decide.
+    """
+    return text(reports.quarter(store.items(), quarter))
+
+
+@mcp.tool(structured_output=False)
+async def get_settings() -> str:
+    """Fees, thresholds, trip cost, and the condition, language and platform factors."""
+    return text(store.settings())
+
+
+@mcp.tool(structured_output=False)
+async def set_settings(changes: dict[str, Any]) -> str:
+    """Change settings by name. condition_factors and language_factors are merged per key."""
+    current = store.settings().model_dump()
+    for key, value in changes.items():
+        if isinstance(value, dict) and isinstance(current.get(key), dict):
+            value = current[key] | value
+        current[key] = value
+    settings = Settings.model_validate(current)
+    store.set_meta("settings", settings.model_dump_json())
+    return text(settings)
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    threading.Thread(target=sources.refresh_forever, args=(store,), daemon=True).start()
+    mcp.run(transport="streamable-http")
