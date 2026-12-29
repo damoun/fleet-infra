@@ -17,12 +17,12 @@ from starlette.responses import PlainTextResponse
 
 from . import deals, radar, reports, sources
 from .models import (
+    BoughtCard,
     Condition,
     Item,
     Language,
     LotCard,
     Money,
-    NewCard,
     Platform,
     Sale,
     SellerType,
@@ -38,6 +38,10 @@ UNKNOWN_DAYS = 30
 MAX_LOOKUPS = 25
 # From this amount per seller, a purchase needs a signed purchase statement.
 STATEMENT_FROM = Decimal(500)
+
+CLOSED_QUARTER = (
+    "This changes the figures of an earlier quarter: check if its BTW return must be corrected."
+)
 
 store = Store(Path(os.environ.get("DATA_DIR", "/data")) / "cards.db")
 tcgdex = sources.Tcgdex(store, httpx.AsyncClient(timeout=30))
@@ -63,9 +67,18 @@ def text(value: Any) -> str:
 
 def priced(product_id: int) -> dict:
     price = store.price(product_id)
+    if not store.meta("prices_created"):
+        raise ValueError("the price file is not loaded yet; try again in a minute")
     if not price:
         raise ValueError(f"no price for product {product_id}; use a product_id from find_card")
     return price
+
+
+def market_value(card: BoughtCard, s: Settings) -> Decimal | None:
+    reference = deals.reference(store.price(card.product_id) or {}, card.reverse)
+    if reference is None:
+        return None
+    return deals.sale_price(reference, card.condition, card.language, "cardmarket", s)
 
 
 def prices_date() -> str:
@@ -84,9 +97,10 @@ async def find_card(name: str, language: Language, number: str | None = None) ->
     name is as printed, in the card's language. number is the collector number as printed, with
     the set total when readable: "4/102" is much more precise than "4". A card can have several
     products (first edition, shadowless, stamped): compare the variants with the photo.
+    incomplete means there were more matches than shown: ask for the number.
     """
-    cards = await tcgdex.find(name, number, language)
-    return text([
+    cards, incomplete = await tcgdex.find(name, number, language)
+    found = [
         {
             "name": card["name"],
             "number": card["localId"],
@@ -99,7 +113,8 @@ async def find_card(name: str, language: Language, number: str | None = None) ->
             ],
         }
         for card in cards[:20]
-    ])  # fmt: skip
+    ]  # fmt: skip
+    return text({"cards": found, "incomplete": incomplete or len(cards) > 20})
 
 
 @mcp.tool(structured_output=False)
@@ -135,7 +150,8 @@ async def preview_deal(
 
     price is what the seller asks; without it only the maximum is given. extra_costs are postage
     and buyer protection. platform is where it would be resold (chosen by value if left out).
-    seller_type private or margin_dealer pays BTW on the margin only, btw_dealer on the full price.
+    seller_type private or margin_dealer pays BTW on the margin only, btw_dealer on the full price
+    (cautious: BTW that can be claimed back on a Dutch invoice is not counted here).
     Graded and first edition cards are not priced by Cardmarket's file: ask for recent sales of
     the same card and grade, and pass their typical price as expected_sale.
     """
@@ -175,10 +191,13 @@ async def preview_lot(
         if reference is not None:
             sale, resale = deals.best_sale(reference, card.condition, card.language, s)
         if sale < s.min_single_price or sale == 0:
-            ignored.append({"product_id": card.product_id, "price": sale})
+            ignored.append(
+                {"product_id": card.product_id, "price": sale, "quantity": card.quantity}
+            )
         else:
             sales += [(sale, resale)] * card.quantity
-    result = deals.evaluate(sales, price, extra_costs, seller_type, s)
+    rest = sum((c["price"] * c["quantity"] for c in ignored), deals.ZERO)
+    result = deals.evaluate(sales, price, extra_costs, seller_type, s, rest)
     return text(
         result | {"cards_counted": len(sales), "ignored": ignored, "prices_of": prices_date()}
     )
@@ -230,15 +249,20 @@ async def list_radar(limit: Annotated[int, Field(ge=1, le=20)] = 10) -> str:
         reference = deals.reference(price)
         sale = deals.best_sale(reference, "NM", "en", s)
         maximum = deals.evaluate([sale], None, deals.ZERO, "private", s)["max_buy_price"]
-        if kind != "watch" and (maximum or 0) * 100 < reference * s.radar_min_share_pct:
+        worthwhile = maximum and maximum * 100 >= reference * s.radar_min_share_pct
+        if kind != "watch" and not worthwhile:
             continue
         if not store.card(product_id):
             if lookups == MAX_LOOKUPS:
                 continue
             lookups += 1
-        card = await tcgdex.identify(product_id, price["name"])
+        try:
+            card = await tcgdex.identify(product_id, price["name"])
+            if not card:
+                store.mark_unknown(product_id, today.isoformat())
+        except httpx.HTTPError:
+            card = None
         if not card:
-            store.mark_unknown(product_id, today.isoformat())
             if kind != "watch":
                 continue
             card = {"name": radar.plain_name(price["name"])}
@@ -262,7 +286,7 @@ async def list_radar(limit: Annotated[int, Field(ge=1, le=20)] = 10) -> str:
 
 @mcp.tool(structured_output=False)
 async def add_purchase(
-    cards: Annotated[list[NewCard], Field(min_length=1, max_length=200)],
+    cards: Annotated[list[BoughtCard], Field(min_length=1, max_length=200)],
     price: Money,
     purchase_date: date,
     purchase_platform: str,
@@ -273,23 +297,28 @@ async def add_purchase(
 ) -> str:
     """Record bought cards, one entry per physical card.
 
-    price is the total for all cards; with several cards it is split by market value.
+    price is the total for all cards; with several cards it is split by market value. A graded,
+    first edition or unpriced card in a lot needs its own value, from recent sales.
     seller_type own_collection is for the owner's private cards from before the business.
     input_btw is the Dutch BTW on a btw_dealer's invoice. order_ref is the platform's order
     number, never a name.
     """
-    if input_btw and seller_type != "btw_dealer":
-        raise ValueError("input_btw is only for seller_type btw_dealer")
+    s = store.settings()
     weights = [
-        deals.reference(store.price(card.product_id) or {}, card.reverse) or deals.ZERO
+        card.value if card.value is not None or card.grade else market_value(card, s)
         for card in cards
     ]
+    missing = [card.name for card, weight in zip(cards, weights, strict=True) if weight is None]
+    if len(cards) > 1 and missing:
+        raise ValueError(f"no market price to split the total by; give a value for: {missing}")
+    weights = [weight or deals.ZERO for weight in weights]
+    known = {(i.purchase_platform, i.purchase_ref) for i in store.items() if not i.void}
     shares = zip(
         *(deals.allocate(total, weights) for total in (price, extra_costs, input_btw)), strict=True
     )
     items = store.add_items([
         Item(
-            **card.model_dump(),
+            **card.model_dump(exclude={"value"}),
             purchase_date=purchase_date,
             purchase_platform=purchase_platform,
             purchase_ref=order_ref,
@@ -303,10 +332,17 @@ async def add_purchase(
     result: dict[str, Any] = {
         "items": [{"id": i.id, "name": i.name, "price": i.price} for i in items]
     }
+    warnings = []
     if seller_type == "private" and price >= STATEMENT_FROM:
-        result["warning"] = (
+        warnings.append(
             "500 euros or more from one private seller: keep a signed inkoopverklaring."
         )
+    if order_ref and (purchase_platform, order_ref) in known:
+        warnings.append("This order was recorded before: void these items if it is a repeat.")
+    if any(reports.changes_closed_quarter(None, item) for item in items):
+        warnings.append(CLOSED_QUARTER)
+    if warnings:
+        result["warnings"] = warnings
     return text(result)
 
 
@@ -316,23 +352,18 @@ async def update_item(item_id: int, changes: dict[str, Any]) -> str:
 
     To list a card: listed_on (cardmarket or vinted), listed_price and listed_date. void: true
     takes a mistaken entry out of all figures; there is no delete. sale: null undoes a sale, for
-    example after a return. Changing a sale of an earlier quarter changes that quarter's BTW.
+    example after a return; sale with some fields corrects only those.
     """
     if "id" in changes:
         raise ValueError("id cannot change")
     item = store.item(item_id)
+    if item.sale and isinstance(changes.get("sale"), dict):
+        changes = changes | {"sale": item.sale.model_dump() | changes["sale"]}
     updated = Item.model_validate(item.model_dump() | changes)
-    if updated.listed_on and updated.listed_price is None:
-        raise ValueError("listed_on needs listed_price")
     store.save_item(updated, "update")
     result: dict[str, Any] = {"item": updated}
-    this_quarter = reports.quarter_of(date.today())
-    if (
-        item.sale
-        and item.sale != updated.sale
-        and reports.quarter_of(item.sale.date) != this_quarter
-    ):
-        result["warning"] = "This sale was in an earlier quarter: check if its BTW return changes."
+    if reports.changes_closed_quarter(item, updated):
+        result["warning"] = CLOSED_QUARTER
     return text(result)
 
 
@@ -345,9 +376,12 @@ async def record_sale(item_id: int, sale: Sale) -> str:
     item = store.item(item_id)
     if item.void or item.sale:
         raise ValueError(f"item {item_id} is already {'void' if item.void else 'sold'}")
-    item = item.model_copy(update={"sale": sale})
-    store.save_item(item, "sale")
-    return text({"id": item_id, "btw": deals.item_vat(item), "profit": deals.item_profit(item)})
+    sold = Item.model_validate(item.model_dump() | {"sale": sale})
+    store.save_item(sold, "sale")
+    result = {"id": item_id, "btw": deals.item_vat(sold), "profit": deals.item_profit(sold)}
+    if reports.changes_closed_quarter(item, sold):
+        result["warning"] = CLOSED_QUARTER
+    return text(result)
 
 
 @mcp.tool(structured_output=False)
@@ -377,6 +411,8 @@ async def get_item_history(item_id: int) -> str:
 async def list_price_changes() -> str:
     """Listed cards whose price should change by more than 10% and 1 euro.
 
+    A card worth less than min_single_price is always listed, with the advice to sell it in a lot.
+
     The owner changes the prices on the site; record each one with update_item afterwards.
     """
     items = store.items()
@@ -391,7 +427,8 @@ async def get_quarter_report(quarter: str) -> str:
     """Purchases, sales, profit and BTW figures of a quarter such as 2027-Q1, with a CSV.
 
     BTW is given for both margin scheme methods. Which one applies is for the owner or a tax
-    adviser to decide.
+    adviser to decide. carried_in is the negative margin left from earlier quarters, already
+    taken off the globalisation BTW.
     """
     return text(reports.quarter(store.items(), quarter))
 

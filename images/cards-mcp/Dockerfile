@@ -7,6 +7,12 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project
 
+# Built by CI only; the final image does not depend on it.
+FROM build AS test
+COPY src ./src
+COPY tests ./tests
+RUN uv run --locked pytest -q
+
 FROM docker.io/library/python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3
 COPY --from=build /app/.venv /app/.venv
 COPY src /app/src

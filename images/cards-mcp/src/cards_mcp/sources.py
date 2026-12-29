@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import re
 import time
 
 import httpx
@@ -15,6 +16,9 @@ TCGDEX = "https://api.tcgdex.net/v2"
 CHECK_EVERY = 3600
 # A name on more cards than this ("Pikachu") costs too many requests to identify.
 MAX_CANDIDATES = 60
+
+# Sets of the phone game, in card ids such as "A2b-012" and "P-A-001".
+POCKET = re.compile(r"(P-A|[AB]\d+[a-z]?)-")
 
 log = logging.getLogger(__name__)
 
@@ -82,14 +86,14 @@ class Tcgdex:
 
     async def _briefs(self, language: str, name: str) -> list[dict]:
         briefs = await self._get(f"{language}/cards", name=name) or []
-        # Pokemon TCG Pocket, the phone game, has ids such as "A2b-012".
-        return [b for b in briefs if not b["id"][0].isupper()]
+        return [b for b in briefs if not POCKET.match(b["id"])]
 
     async def _cards(self, language: str, briefs: list[dict]) -> list[dict]:
         cards = await asyncio.gather(*(self._get(f"{language}/cards/{b['id']}") for b in briefs))
         return [c for c in cards if c]
 
-    async def find(self, name: str, number: str | None, language: str) -> list[dict]:
+    async def find(self, name: str, number: str | None, language: str) -> tuple[list[dict], bool]:
+        """Matching cards, and whether there were too many to look at all of them."""
         # TCGdex has no Dutch; Dutch cards carry the English names' numbers.
         language = "en" if language == "nl" else language
         briefs = await self._briefs(language, name)
@@ -100,7 +104,7 @@ class Tcgdex:
         if total:
             exact = [c for c in cards if str(c["set"]["cardCount"]["official"]) == total]
             cards = exact or cards
-        return [c for c in cards if product_ids(c)]
+        return [c for c in cards if product_ids(c)], len(briefs) > MAX_CANDIDATES
 
     async def identify(self, product_id: int, product_name: str) -> dict | None:
         """Name, number, set and French name of a Cardmarket product.

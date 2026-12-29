@@ -22,12 +22,12 @@ def guide(product_id=1, trend=30, avg1=30, avg7=30, avg30=30, **extra):
 def item(price="15", seller="private", sale=None, **extra):
     base = {
         "name": "Zubat", "product_id": 1, "condition": "NM", "language": "en",
-        "purchase_date": "2027-01-05", "purchase_platform": "vinted",
+        "purchase_date": "2026-01-05", "purchase_platform": "vinted",
     }  # fmt: skip
     return Item(**base | {"seller_type": seller, "price": price, "sale": sale} | extra)
 
 
-def sale(price="30", day="2027-02-01", **extra):
+def sale(price="30", day="2026-02-01", **extra):
     return Sale(platform="cardmarket", date=day, price=price, **extra)
 
 
@@ -51,6 +51,12 @@ def call(tool, **arguments):
 
 
 # Deals
+
+
+def test_ignored_cards_take_their_share_of_the_lot_price():
+    lot = [(D(100), "cardmarket")]
+    assert deals.evaluate(lot, D(50), D(0), "private", NO_TRIP)["btw"] == D("8.68")
+    assert deals.evaluate(lot, D(50), D(0), "private", NO_TRIP, D(100))["btw"] == D("13.02")
 
 
 def test_plan_example_leaves_ten_forty():
@@ -148,6 +154,12 @@ def test_ledger_keeps_every_state(store):
     ]
 
 
+def test_reverse_holo_prices_are_loaded(store):
+    holo = {"trend-holo": 9, "avg1-holo": 9, "avg7-holo": 8, "avg30-holo": 9}
+    store.load_prices("2026-01-01T02:00:00+0100", [guide(1, **holo)], {1: "Zubat"})
+    assert deals.reference(store.price(1), reverse=True) == D(8)
+
+
 # Radar
 
 
@@ -192,9 +204,9 @@ def test_quarter_compares_both_margin_methods():
         item("99", sale=sale("99"), id=4, void=True),
         item("0", "own_collection", sale=sale("50"), id=5),
         item("121", "btw_dealer", sale=sale("242"), id=6, input_btw="21"),
-        item("15", sale=sale("30", "2027-04-01"), id=7, purchase_date="2026-12-31"),
+        item("15", sale=sale("30", "2026-04-01"), id=7, purchase_date="2025-12-31"),
     ]
-    report = reports.quarter(items, "2027-Q1")
+    report = reports.quarter(items, "2026-Q1")
     margin = report["margin_scheme"]
     assert (report["bought"], report["sold"]) == (5, 4)
     assert (margin["sales"], margin["purchases_this_quarter"]) == (D(40), D(75))
@@ -214,6 +226,48 @@ def test_quarter_compares_both_margin_methods():
     assert len(lines) == 6 and all(len(line.split(",")) == len(reports.COLUMNS) for line in lines)
     with pytest.raises(ValueError):
         reports.quarter(items, "Q1")
+
+
+def test_negative_margin_carries_into_later_quarters():
+    items = [
+        item("500", id=1),
+        item("100", id=2, purchase_date="2026-04-02", sale=sale("700", "2026-04-20")),
+    ]
+    margin = reports.quarter(items, "2026-Q2")["margin_scheme"]
+    assert (margin["globalisation_method_margin"], margin["globalisation_method_carried_in"]) == (
+        D(600),
+        D(-500),
+    )
+    assert margin["globalisation_method_btw"] == D("17.36")
+
+
+def test_csv_leaves_a_later_sale_to_its_own_quarter():
+    sold_later = [item("15", sale=sale("30", "2026-04-01"), id=7)]
+    first, second = (reports.quarter(sold_later, q)["csv"] for q in ("2026-Q1", "2026-Q2"))
+    assert first.splitlines()[1].endswith(",,,,,,,,,,") and second.strip().endswith(",2.60,12.40")
+
+
+def test_item_rules():
+    for wrong in (
+        {"input_btw": "2"},
+        {"seller": "btw_dealer", "input_btw": "15"},
+        {"listed_on": "vinted"},
+        {"sale": sale(day="2025-02-01")},
+        {"sale": sale(day="2099-02-01")},
+    ):
+        with pytest.raises(ValidationError):
+            item(**wrong)
+
+
+def test_closed_quarter_changes():
+    unsold, today = item(), date.today().isoformat()
+    sold, new = item(sale=sale()), item(purchase_date=today)
+    changed = reports.changes_closed_quarter
+    assert changed(None, unsold) and changed(unsold, sold) and changed(sold, unsold)
+    assert changed(sold, item(sale=sale(), void=True)) and changed(sold, item("16", sale=sale()))
+    assert not changed(None, new)
+    assert not changed(unsold, item(listed_on="vinted", listed_price="20"))
+    assert not changed(None, item(seller="own_collection"))
 
 
 def test_sale_shipping_and_fees_count():
@@ -270,9 +324,16 @@ def dex(store, seen=None):
 
 def test_find_filters_by_number_and_lists_products(store):
     seen = []
-    [card] = asyncio.run(dex(store, seen).find("Zubat", "057/062", "nl"))
+    [card], incomplete = asyncio.run(dex(store, seen).find("Zubat", "057/062", "nl"))
+    assert not incomplete
     assert sources.product_ids(card) == {273918: ["Normal", "Normal 1st Edition"]}
     assert seen == ["/v2/en/cards", "/v2/en/cards/base3-57"]
+
+
+def test_only_phone_game_cards_are_left_out():
+    ids = ["A2b-012", "P-A-001", "B1-3", "SV2a-025", "S12-024", "PMCG1-1", "base1-4"]
+    kept = [i for i in ids if not sources.POCKET.match(i)]
+    assert kept == ["SV2a-025", "S12-024", "PMCG1-1", "base1-4"]
 
 
 def test_identify_is_cached(store):
@@ -321,11 +382,14 @@ def test_ledger_tools_round_trip(server):
         {"name": "B", "product_id": 2, "condition": "NM", "language": "en"},
     ]
     arguments = {
-        "cards": [server.NewCard(**c) for c in cards], "price": D(600), "purchase_platform": "x",
-        "purchase_date": date(2027, 1, 5), "seller_type": "private",
+        "cards": [server.BoughtCard(**c) for c in cards], "price": D(600), "purchase_platform": "x",
+        "purchase_date": date(2026, 1, 5), "seller_type": "private",
     }  # fmt: skip
     bought = call(server.add_purchase, **arguments)
-    assert [i["price"] for i in bought["items"]] == ["450.00", "150.00"] and "warning" in bought
+    assert [i["price"] for i in bought["items"]] == [
+        "450.00",
+        "150.00",
+    ] and "inkoopverklaring" in bought["warnings"][0]
     result = call(server.record_sale, item_id=1, sale=sale("500"))
     assert result["btw"] == "8.68"
     with pytest.raises(ValueError, match="already sold"):
@@ -337,6 +401,43 @@ def test_ledger_tools_round_trip(server):
     assert call(server.list_stock)["cards"] == 1
     with pytest.raises(ValidationError):
         call(server.update_item, item_id=2, changes={"prize": 3})
+
+
+def test_partial_sale_correction_keeps_the_other_fields(server):
+    server.store.add_items([item(sale=sale("30", fee="1.50", order_ref="42"))])
+    result = call(server.update_item, item_id=1, changes={"sale": {"price": 32}})
+    corrected = result["item"]["sale"]
+    assert (corrected["price"], corrected["fee"], corrected["order_ref"]) == ("32", "1.50", "42")
+    assert "earlier quarter" in result["warning"]
+
+
+def test_lot_price_needs_a_value_for_unpriced_cards(server):
+    load(server, guide(1, trend=10, avg7=10, avg30=10))
+    common = {"condition": "NM", "language": "en"}
+    arguments = {
+        "price": D(200), "purchase_platform": "x", "purchase_date": date(2026, 1, 5),
+        "seller_type": "private", "order_ref": "42",
+    }  # fmt: skip
+    raw = server.BoughtCard(name="raw", product_id=1, **common)
+    graded = server.BoughtCard(name="slab", product_id=1, grade="PSA 10", **common)
+    with pytest.raises(ValueError, match="slab"):
+        call(server.add_purchase, cards=[raw, graded], **arguments)
+    assert server.store.items() == []
+    graded.value = D(190)
+    bought = call(server.add_purchase, cards=[raw, graded], **arguments)
+    assert [i["price"] for i in bought["items"]] == ["10.00", "190.00"]
+    again = call(server.add_purchase, cards=[raw], **arguments)
+    assert any("recorded before" in w for w in again["warnings"])
+
+
+def test_radar_survives_a_failing_lookup(server, monkeypatch):
+    load(server, guide(1, trend=43, avg1=36, avg7=36, avg30=48), guide(3))
+    broken = httpx.MockTransport(lambda _: httpx.Response(503))
+    failing = sources.Tcgdex(server.store, httpx.AsyncClient(transport=broken))
+    monkeypatch.setattr(server, "tcgdex", failing)
+    asyncio.run(server.watch_card(3, D(31)))
+    assert [c["product_id"] for c in call(server.list_radar)["cards"]] == [3]
+    assert server.store.unknown_since("2000-01-01") == set()
 
 
 def test_graded_cards_need_an_expected_sale(server):

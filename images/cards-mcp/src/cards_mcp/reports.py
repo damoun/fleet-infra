@@ -22,8 +22,31 @@ def quarter_of(day: date) -> str:
     return f"{day.year}-Q{(day.month + 2) // 3}"
 
 
-def row(item: Item) -> list:
-    sale = item.sale
+def changes_closed_quarter(old: Item | None, new: Item) -> bool:
+    """Whether figures of an earlier quarter, whose BTW return may be filed, change."""
+
+    def figures(item: Item | None) -> dict[tuple[str, str], tuple]:
+        if item is None or item.void or item.seller_type == "own_collection":
+            return {}
+        scheme = "margin" if item.seller_type in MARGIN else "normal"
+        found = {("bought", quarter_of(item.purchase_date)): (scheme, item.price, item.input_btw)}
+        if sale := item.sale:
+            turnover = sale.price + sale.shipping_received
+            found["sold", quarter_of(sale.date)] = (scheme, item.price, turnover)
+        return found
+
+    before, after = figures(old), figures(new)
+    current = quarter_of(date.today())
+    return any(
+        before.get(key) != after.get(key)
+        for key in before.keys() | after.keys()
+        if key[1] < current
+    )
+
+
+def row(item: Item, sold_in: str) -> list:
+    # A later sale belongs to the CSV of its own quarter.
+    sale = item.sale if item.sale and quarter_of(item.sale.date) == sold_in else None
     sold = [None] * 10
     if sale:
         sold = [
@@ -53,14 +76,27 @@ def quarter(items: list[Item], name: str) -> dict:
 
     margin_sold = [i for i in sold if i.seller_type in MARGIN]
     margin_bought = [i for i in bought if i.seller_type in MARGIN]
+    margins: dict[str, Decimal] = {name: deals.ZERO}
+    for item in items:
+        if item.seller_type in MARGIN:
+            day = quarter_of(item.purchase_date)
+            margins[day] = margins.get(day, deals.ZERO) - item.price
+            if item.sale:
+                day = quarter_of(item.sale.date)
+                income = item.sale.price + item.sale.shipping_received
+                margins[day] = margins.get(day, deals.ZERO) + income
+    # A negative margin lowers the margin of the quarters after it.
+    carried = deals.ZERO
+    for day in sorted(margins):
+        if day < name:
+            carried = min(deals.ZERO, carried + margins[day])
     normal_sold = [i for i in sold if i.seller_type == "btw_dealer"]
     private_sold = [i for i in sold if i.seller_type == "own_collection"]
-    global_margin = turnover(margin_sold) - total(i.price for i in margin_bought)
 
     out = io.StringIO()
     writer = csv.writer(out)
     writer.writerow(COLUMNS)
-    writer.writerows(row(i) for i in items if i in bought or i in sold)
+    writer.writerows(row(i, name) for i in items if i in bought or i in sold)
     return {
         "quarter": name,
         "bought": len(bought),
@@ -70,9 +106,9 @@ def quarter(items: list[Item], name: str) -> dict:
             "sales": turnover(margin_sold),
             "purchases_this_quarter": total(i.price for i in margin_bought),
             "individual_method_btw": total(deals.item_vat(i) for i in margin_sold),
-            # A negative margin gives no BTW now; it carries over to later periods.
-            "globalisation_method_margin": global_margin,
-            "globalisation_method_btw": deals.vat_in(max(deals.ZERO, global_margin)),
+            "globalisation_method_margin": margins[name],
+            "globalisation_method_carried_in": carried,
+            "globalisation_method_btw": deals.vat_in(max(deals.ZERO, margins[name] + carried)),
         },
         "normal_scheme": {
             "sales": turnover(normal_sold),

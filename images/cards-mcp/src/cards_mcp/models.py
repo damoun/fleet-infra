@@ -1,8 +1,8 @@
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Money = Annotated[Decimal, Field(ge=0, le=100000, decimal_places=2)]
 Factor = Annotated[Decimal, Field(ge=0, le=5)]
@@ -72,6 +72,13 @@ class NewCard(Strict):
     grade: Annotated[str | None, Field(description="e.g. PSA 10, for a graded card")] = None
 
 
+class BoughtCard(NewCard):
+    value: Annotated[
+        Money | None,
+        Field(description="Market value, to split a lot price; needed when there is no price"),
+    ] = None
+
+
 class Sale(Strict):
     platform: str
     date: date
@@ -101,3 +108,19 @@ class Item(NewCard):
     listed_date: date | None = None
     sale: Sale | None = None
     void: bool = False
+
+    @model_validator(mode="after")
+    def consistent(self) -> "Item":
+        if self.input_btw and self.seller_type != "btw_dealer":
+            raise ValueError("input_btw is only for seller_type btw_dealer")
+        if self.input_btw and self.input_btw >= self.price:
+            raise ValueError("input_btw must be lower than price, which includes it")
+        if self.listed_on and self.listed_price is None:
+            raise ValueError("listed_on needs listed_price")
+        # The server runs in UTC, so the owner's date can be one day ahead.
+        latest = date.today() + timedelta(days=1)
+        if self.purchase_date > latest or (self.sale and self.sale.date > latest):
+            raise ValueError("the date is in the future")
+        if self.sale and self.sale.date < self.purchase_date:
+            raise ValueError("the sale is dated before the purchase")
+        return self

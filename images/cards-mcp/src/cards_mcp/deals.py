@@ -90,13 +90,19 @@ def evaluate(
     extra_costs: Decimal,
     seller: SellerType,
     s: Settings,
+    ignored: Decimal = ZERO,
 ) -> dict:
-    """Verdict on buying cards that would sell at `sales`, each in its own parcel."""
+    """Verdict on buying cards that would sell at `sales`, each in its own parcel.
+
+    `ignored` is the value of the cards in the lot that are too cheap to sell alone. They take
+    their share of the lot price, as in the ledger, which leaves more margin on the others.
+    """
     revenue = sum((p for p, _ in sales), ZERO)
     costs = sum((selling_costs(p, platform, s) for p, platform in sales), ZERO)
 
     def btw(buy: Decimal) -> Decimal:
-        return vat(revenue, buy, seller)
+        share = buy * revenue / (revenue + ignored) if revenue else ZERO
+        return vat(revenue, share, seller)
 
     def profit(buy: Decimal) -> Decimal:
         return revenue - costs - extra_costs - buy - btw(buy)
