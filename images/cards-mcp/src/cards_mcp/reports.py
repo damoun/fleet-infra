@@ -45,11 +45,11 @@ def quarter(items: list[Item], name: str) -> dict:
     bought = [i for i in items if quarter_of(i.purchase_date) == name]
     sold = [i for i in items if i.sale and quarter_of(i.sale.date) == name]
 
-    def turnover(group: list[Item]) -> Decimal:
-        return sum((i.sale.price + i.sale.shipping_received for i in group), deals.ZERO)
-
     def total(values) -> Decimal:
         return sum(values, deals.ZERO)
+
+    def turnover(group: list[Item]) -> Decimal:
+        return total(i.sale.price + i.sale.shipping_received for i in group)
 
     margin_sold = [i for i in sold if i.seller_type in MARGIN]
     margin_bought = [i for i in bought if i.seller_type in MARGIN]
@@ -88,11 +88,10 @@ def reprice(items: list[Item], prices: dict[int, dict], s: Settings) -> list[dic
     """Listed cards whose price is off by more than 10% and 1 euro."""
     result = []
     for item in items:
-        price = prices.get(item.product_id)
-        if item.void or item.sale or not item.listed_on or not price:
-            continue
         # The price file knows nothing of graded cards.
-        reference = None if item.grade else deals.reference(price, item.reverse)
+        if item.void or item.sale or item.grade or not item.listed_on:
+            continue
+        reference = deals.reference(prices.get(item.product_id, {}), item.reverse)
         if reference is None:
             continue
         target = deals.sale_price(reference, item.condition, item.language, item.listed_on, s)

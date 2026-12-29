@@ -68,15 +68,6 @@ def priced(product_id: int) -> dict:
     return price
 
 
-def referenced(product_id: int, reverse: bool) -> Decimal:
-    reference = deals.reference(priced(product_id), reverse)
-    if reference is None:
-        raise ValueError(
-            f"Cardmarket has no recent sales of product {product_id}; pass expected_sale"
-        )
-    return reference
-
-
 def prices_date() -> str:
     return (store.meta("prices_created") or "no price file loaded yet")[:10]
 
@@ -112,7 +103,7 @@ async def find_card(name: str, language: Language, number: str | None = None) ->
 
 
 @mcp.tool(structured_output=False)
-async def price_card(product_id: int, reverse: bool = False) -> str:
+async def get_price(product_id: int, reverse: bool = False) -> str:
     """Cardmarket's trend and 1, 7 and 30-day average sale prices, with the date of the file.
 
     reference is the cautious price that every verdict starts from. reverse is for reverse holos.
@@ -129,7 +120,7 @@ async def price_card(product_id: int, reverse: bool = False) -> str:
 
 
 @mcp.tool(structured_output=False)
-async def evaluate_deal(
+async def preview_deal(
     condition: Condition,
     language: Language,
     seller_type: SellerType,
@@ -152,9 +143,12 @@ async def evaluate_deal(
     if expected_sale is not None:
         sale, resale = expected_sale, platform or "cardmarket"
     elif product_id is not None:
-        reference = referenced(product_id, reverse)
-        resale = platform or deals.platform_for(reference, condition, language, s)
-        sale = deals.sale_price(reference, condition, language, resale, s)
+        reference = deals.reference(priced(product_id), reverse)
+        if reference is None:
+            raise ValueError(
+                f"Cardmarket has no recent sales of product {product_id}; pass expected_sale"
+            )
+        sale, resale = deals.best_sale(reference, condition, language, s, platform)
     else:
         raise ValueError("pass a product_id, or expected_sale for a graded card")
     result = deals.evaluate([(sale, resale)], price, extra_costs, seller_type, s)
@@ -162,7 +156,7 @@ async def evaluate_deal(
 
 
 @mcp.tool(structured_output=False)
-async def evaluate_lot(
+async def preview_lot(
     cards: Annotated[list[LotCard], Field(min_length=1, max_length=200)],
     seller_type: SellerType,
     price: Money | None = None,
@@ -176,12 +170,10 @@ async def evaluate_lot(
     s = store.settings()
     sales, ignored = [], []
     for card in cards:
-        guide = store.price(card.product_id)
-        reference = deals.reference(guide, card.reverse) if guide else None
+        reference = deals.reference(store.price(card.product_id) or {}, card.reverse)
         sale = deals.ZERO
         if reference is not None:
-            resale = deals.platform_for(reference, card.condition, card.language, s)
-            sale = deals.sale_price(reference, card.condition, card.language, resale, s)
+            sale, resale = deals.best_sale(reference, card.condition, card.language, s)
         if sale < s.min_single_price or sale == 0:
             ignored.append({"product_id": card.product_id, "price": sale})
         else:
@@ -207,8 +199,8 @@ async def unwatch_card(product_id: int) -> str:
     return "ok"
 
 
-@mcp.tool(name="radar", structured_output=False)
-async def run_radar(limit: Annotated[int, Field(ge=1, le=20)] = 10) -> str:
+@mcp.tool(structured_output=False)
+async def list_radar(limit: Annotated[int, Field(ge=1, le=20)] = 10) -> str:
     """Watched cards that reached their target, then cards in the price band that moved.
 
     Each has a maximum price to pay for a near mint English copy from a private seller, and
@@ -223,8 +215,8 @@ async def run_radar(limit: Annotated[int, Field(ge=1, le=20)] = 10) -> str:
     unknown = store.unknown_since((today - timedelta(days=UNKNOWN_DAYS)).isoformat())
     found = []
     for product_id, target in watches.items():
-        price = store.price(product_id)
-        reference = deals.reference(price) if price else None
+        price = store.price(product_id) or {}
+        reference = deals.reference(price)
         if reference is not None and reference <= Decimal(target) and product_id not in sent:
             found.append(("watch", price, None))
     band = store.band(float(s.band_low), float(s.band_high))
@@ -236,9 +228,8 @@ async def run_radar(limit: Annotated[int, Field(ge=1, le=20)] = 10) -> str:
             break
         product_id = price["product_id"]
         reference = deals.reference(price)
-        resale = deals.platform_for(reference, "NM", "en", s)
-        sale = deals.sale_price(reference, "NM", "en", resale, s)
-        maximum = deals.evaluate([(sale, resale)], None, deals.ZERO, "private", s)["max_buy_price"]
+        sale = deals.best_sale(reference, "NM", "en", s)
+        maximum = deals.evaluate([sale], None, deals.ZERO, "private", s)["max_buy_price"]
         if kind != "watch" and (maximum or 0) * 100 < reference * s.radar_min_share_pct:
             continue
         if not store.card(product_id):
@@ -289,10 +280,10 @@ async def add_purchase(
     """
     if input_btw and seller_type != "btw_dealer":
         raise ValueError("input_btw is only for seller_type btw_dealer")
-    weights = []
-    for card in cards:
-        guide = store.price(card.product_id) if card.product_id else None
-        weights.append((deals.reference(guide, card.reverse) if guide else None) or deals.ZERO)
+    weights = [
+        deals.reference(store.price(card.product_id) or {}, card.reverse) or deals.ZERO
+        for card in cards
+    ]
     shares = zip(
         *(deals.allocate(total, weights) for total in (price, extra_costs, input_btw)), strict=True
     )
@@ -377,13 +368,13 @@ async def list_stock() -> str:
 
 
 @mcp.tool(structured_output=False)
-async def item_history(item_id: int) -> str:
+async def get_item_history(item_id: int) -> str:
     """Every recorded state of an item, oldest first."""
     return text(store.events(item_id))
 
 
 @mcp.tool(structured_output=False)
-async def reprice_list() -> str:
+async def list_price_changes() -> str:
     """Listed cards whose price should change by more than 10% and 1 euro.
 
     The owner changes the prices on the site; record each one with update_item afterwards.
@@ -396,7 +387,7 @@ async def reprice_list() -> str:
 
 
 @mcp.tool(structured_output=False)
-async def quarter_report(quarter: str) -> str:
+async def get_quarter_report(quarter: str) -> str:
     """Purchases, sales, profit and BTW figures of a quarter such as 2027-Q1, with a CSV.
 
     BTW is given for both margin scheme methods. Which one applies is for the owner or a tax

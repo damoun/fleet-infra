@@ -95,7 +95,7 @@ class Store:
             db.execute("INSERT OR REPLACE INTO meta VALUES ('prices_created', ?)", (created,))
         return len(rows)
 
-    def price(self, product_id: int) -> dict | None:
+    def price(self, product_id: int | None) -> dict | None:
         rows = self._read("SELECT * FROM prices WHERE product_id = ?", (product_id,))
         return dict(rows[0]) if rows else None
 

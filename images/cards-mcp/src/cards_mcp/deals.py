@@ -38,10 +38,14 @@ def sale_price(
     return cents(ref * s.condition_factors[condition] * language_factor * platform_factor)
 
 
-def platform_for(ref: Decimal, condition: str, language: str, s: Settings) -> Platform:
+def best_sale(
+    ref: Decimal, condition: str, language: str, s: Settings, platform: Platform | None = None
+) -> tuple[Decimal, Platform]:
     """Cardmarket from 25 euros, where shipping is tracked anyway; Vinted below."""
-    on_cardmarket = sale_price(ref, condition, language, "cardmarket", s)
-    return "cardmarket" if on_cardmarket >= 25 else "vinted"
+    if platform is None:
+        on_cardmarket = sale_price(ref, condition, language, "cardmarket", s)
+        platform = "cardmarket" if on_cardmarket >= 25 else "vinted"
+    return sale_price(ref, condition, language, platform, s), platform
 
 
 def fee(price: Decimal, platform: Platform, s: Settings) -> Decimal:

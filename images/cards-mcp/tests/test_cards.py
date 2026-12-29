@@ -342,12 +342,12 @@ def test_ledger_tools_round_trip(server):
 def test_graded_cards_need_an_expected_sale(server):
     common = {"condition": "MT", "language": "en", "seller_type": "private"}
     with pytest.raises(ValueError, match="expected_sale"):
-        call(server.evaluate_deal, **common)
+        call(server.preview_deal, **common)
     load(server, guide(1, trend=0, avg7=None, avg30=None))
     with pytest.raises(ValueError, match="no recent sales"):
-        call(server.evaluate_deal, product_id=1, **common)
+        call(server.preview_deal, product_id=1, **common)
     assert (
-        call(server.evaluate_deal, expected_sale=D(700), price=D(400), **common)["verdict"] == "buy"
+        call(server.preview_deal, expected_sale=D(700), price=D(400), **common)["verdict"] == "buy"
     )
 
 
@@ -356,7 +356,7 @@ def test_lot_ignores_bulk_and_unknown_cards(server):
     cards = [
         server.LotCard(product_id=p, condition="NM", language="en", quantity=2) for p in (1, 2, 3)
     ]
-    result = call(server.evaluate_lot, cards=cards, seller_type="private")
+    result = call(server.preview_lot, cards=cards, seller_type="private")
     assert result["cards_counted"] == 2 and result["expected_sale"] == "60.00"
     assert [i["product_id"] for i in result["ignored"]] == [2, 3]
 
@@ -370,12 +370,12 @@ def test_radar_reports_known_affordable_cards_once(server, monkeypatch):
     load(server, drop(273918, 48), drop(2, 48), guide(3), drop(4, 20))
     monkeypatch.setattr(server, "tcgdex", dex(server.store))
     asyncio.run(server.watch_card(3, D(31)))
-    cards = call(server.run_radar)["cards"]
+    cards = call(server.list_radar)["cards"]
     assert [(c["signal"], c["product_id"]) for c in cards] == [("watch", 3), ("drop", 273918)]
     assert "price_to=31" in cards[0]["search"]["vinted"]
     assert cards[1]["number"] == "57" and D(14) < D(cards[1]["max_buy_price"]) < 36
     assert server.store.unknown_since("2000-01-01") == {2, 3}
-    assert call(server.run_radar)["cards"] == []
+    assert call(server.list_radar)["cards"] == []
 
 
 def test_settings_merge_and_validate(server):

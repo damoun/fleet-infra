@@ -2,6 +2,7 @@
 
 import re
 from decimal import Decimal
+from itertools import pairwise
 from urllib.parse import quote, quote_plus, urlencode
 
 # With this many files, a 1-day average that never changed means no sales.
@@ -11,7 +12,7 @@ MIN_SALES_DAYS = 3
 
 def sales_days(history: list[float]) -> int:
     """Days on which the 1-day average changed. The file has no sales count."""
-    return sum(a != b for a, b in zip(history, history[1:], strict=False))
+    return sum(a != b for a, b in pairwise(history))
 
 
 def signal(price: dict) -> str | None:
