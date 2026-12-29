@@ -1,0 +1,18 @@
+# Buying and reselling trading cards. It reads strangers' listings and web
+# pages: it cannot schedule jobs of its own, and has no shell or files, because
+# the sandbox mounts the whole personal vault.
+cron:
+  allow_agent_scheduling: false
+# The browser stays, for card shops and grading certificates.
+agent:
+  disabled_toolsets:
+    - image_gen
+    - tts
+    - web
+    - search
+    - terminal
+    - file
+    - code_execution
+    - delegation
+mcp_servers:
+  - cards

@@ -443,6 +443,15 @@ spec:
         - ports:
             - port: "8000"
               protocol: TCP
+    # The card prices and resale ledger MCP.
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: cards-mcp
+            app.kubernetes.io/name: cards-mcp
+      toPorts:
+        - ports:
+            - port: "8000"
+              protocol: TCP
     # Read-only VictoriaMetrics and VictoriaLogs MCPs.
     - toEndpoints:
         - matchLabels:

@@ -77,6 +77,7 @@ configMapGenerator:
       - profile-vexa-eng.yaml=profiles/vexa-eng.yaml
       - profile-vexa-fin.yaml=profiles/vexa-fin.yaml
       - profile-ops.yaml=profiles/ops.yaml
+      - profile-cards.yaml=profiles/cards.yaml
       - profile.env=profiles/profile.env
       - vve.env=profiles/vve.env
       - vexa.env=profiles/vexa.env

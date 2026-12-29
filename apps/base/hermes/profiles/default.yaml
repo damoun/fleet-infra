@@ -39,6 +39,8 @@ delegation:
           description: Code changes, CI failures and pull requests for the hosting business.
         - name: vexa-fin
           description: Payments, invoices and the quarterly BTW return of the hosting business.
+        - name: cards
+          description: Buying and reselling trading cards, from prices and deals to stock and sales.
         - name: ops
           description: Homelab operations, alert triage and fix suggestions.
 mcp_servers:
