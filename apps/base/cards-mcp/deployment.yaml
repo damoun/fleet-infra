@@ -43,7 +43,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mcp
-          image: ghcr.io/damoun/cards-mcp:main@sha256:744c03c3a772264663bf0e1ea17e1e9085f75785241d6c00496da22563c2bb4f
+          image: ghcr.io/damoun/cards-mcp:main@sha256:3f2e9d4744e64d8d152ee66f1015c1e47285524e7f36d9a647efd93db33966ec
           ports:
             - name: http
               containerPort: 8000
