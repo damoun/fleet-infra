@@ -53,12 +53,12 @@ class UsageTest(ScriptTest):
         self.assertIn("| default | 100 |", self.run_script("usage_monthly.py"))
 
     def test_groups_the_biggest_uses(self):
-        self.record(self.home, "a", 1000, 0.5, title="news · Jan 08 07:00")
-        self.record(self.home, "b", 2000, 0.25, title="news · Jan 09 07:00")
+        self.record(self.home, "a", 1000, 0.5, title="@news · Jan 08 07:00")
+        self.record(self.home, "b", 2000, 0.25, title="@news · Jan 09 07:00")
         self.record(self.home, "c", 5000, 1.0)
         report = self.run_script("usage_monthly.py")
-        self.assertIn("| default | job news | m | 2 | 3,000 | 20 | 0.75 |", report)
-        self.assertLess(report.index("| chat |"), report.index("| job news |"))
+        self.assertIn("| default | job (at)news | m | 2 | 3,000 | 20 | 0.75 |", report)
+        self.assertLess(report.index("| chat |"), report.index("| job (at)news |"))
         self.assertNotIn("private", report)
 
     def test_no_database_is_a_failure(self):

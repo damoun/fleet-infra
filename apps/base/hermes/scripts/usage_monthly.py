@@ -39,7 +39,7 @@ def use(row):
         name = "chat"
     else:
         # Hermes titles these sessions "<job name> · <date>".
-        name = f"job {(row['title'] or 'without a name').split(' · ')[0]}"
+        name = f"job {jobkit.clean((row['title'] or 'without a name').split(' · ')[0])}"
     return f"{name}, {row['task']}" if row["task"] else name
 
 
@@ -53,7 +53,7 @@ def main():
     since = state["at"] if state else month_ago.isoformat()
 
     snapshot, table = {}, []
-    uses = defaultdict(lambda: [0, 0, 0, Decimal(0)])
+    uses = defaultdict(lambda: [set(), 0, 0, Decimal(0)])
     for bot, database in profiles():
         tokens = [0] * len(TOKENS)
         cost = Decimal(0)
@@ -76,7 +76,7 @@ def main():
             spent = Decimal(str(amount)) - Decimal(str(old[-1]))
             cost += spent
             total = uses[bot, use(row), row["model"]]
-            total[0] += 1
+            total[0].add(row["session_id"])
             total[1] += sum(delta) - delta[1]
             total[2] += delta[1]
             total[3] += spent
@@ -102,7 +102,7 @@ def main():
         for (bot, name, model), (sessions, read, written, spent) in sorted(
             uses.items(), key=lambda item: -(item[1][1] + item[1][2])
         )[:TOP]:
-            print(f"| {bot} | {name} | {model} | {sessions:,} | {read:,} | {written:,} | {spent:.2f} |")
+            print(f"| {bot} | {name} | {model} | {len(sessions):,} | {read:,} | {written:,} | {spent:.2f} |")
     if state and state["at"][:7] == now.isoformat()[:7]:
         return
     before = {"at": since, "rows": seen} if state else None
