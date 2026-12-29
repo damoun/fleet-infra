@@ -43,7 +43,7 @@ spec:
       # them only ever lives in memory.
       initContainers:
         - name: init
-          image: &image ghcr.io/damoun/proton-bridge:main@sha256:b7dd0998212ad2a9a5eba5e50394f722ddc8fd519436ac17c301529224ea00b0
+          image: &image ghcr.io/damoun/proton-bridge:main@sha256:17375f9730ba175bd84ee0cf1a10efda4b1aca717c4c6a6f76aea76f24dd13e5
           command:
             - sh
             - -eu
