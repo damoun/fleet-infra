@@ -1,0 +1,91 @@
+---
+# The ledger is a tax record: the volume must outlive the claim.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: cards-mcp
+  namespace: cards-mcp
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: local-retain
+  resources:
+    requests:
+      storage: 1Gi
+---
+# Card prices and the resale ledger (images/cards-mcp), in one SQLite file, so
+# one replica only.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cards-mcp
+  namespace: cards-mcp
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: cards-mcp
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: cards-mcp
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mcp
+          image: ghcr.io/damoun/cards-mcp:main@sha256:744c03c3a772264663bf0e1ea17e1e9085f75785241d6c00496da22563c2bb4f
+          ports:
+            - name: http
+              containerPort: 8000
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 10m
+              memory: 128Mi
+            # Parsing the daily price files peaks at about 220Mi.
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: cards-mcp
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cards-mcp
+  namespace: cards-mcp
+spec:
+  selector:
+    app.kubernetes.io/name: cards-mcp
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
