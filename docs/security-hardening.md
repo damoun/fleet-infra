@@ -24,7 +24,7 @@ Both admission policies run as `[Deny, Audit]`.
 | Default deny for every pod outside `kube-system`, egress limited to DNS and the API server | `infrastructure/prereqs/ccnp-default-deny.yaml`    |
 | Per-workload allow rules                                                                   | `netpol-*.yaml`, `apps/base/pocket-id/netpol.yaml` |
 | Pod-to-pod encryption with WireGuard                                                       | `infrastructure/controllers/cilium.yaml`           |
-| No public ingress, everything through NetBird                                              | [netbird-dns.md](netbird-dns.md)                   |
+| No open port. Only Wishlist and published pages are public, by NetBird's reverse proxy     | [netbird-dns.md](netbird-dns.md)                   |
 | Gateway `gw` accepts routes only from `flux-system`, `id`, `o11y`                          | `infrastructure/configs/gateway-gw.yaml`           |
 
 ### Supply chain
