@@ -378,6 +378,7 @@
       "matchPackageNames": [
         "ghcr.io/cmintey/wishlist"
       ],
+      "minimumReleaseAge": "7 days",
       "automerge": false
     },
     {
