@@ -1,6 +1,6 @@
 # Release binaries, checksum-pinned. Renovate bumps a version but not its
 # checksum, so update both by hand.
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS tools
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS tools
 # renovate: datasource=github-releases depName=cli/cli
 ARG GH_VERSION=2.107.0
 ADD --checksum=sha256:3ff57ee1d323cf8ccb836f8fa4e59b9490aec0ebf596478e90f2ddd796bbb270 https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_amd64.tar.gz /tmp/gh.tar.gz
@@ -36,7 +36,7 @@ RUN set -eu; \
     got=$(cd /opt/ms-playwright && find chromium_headless_shell-* ffmpeg-* -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1); \
     test "$got" = "$BROWSERS_TREE_SHA256" || { echo "Browser tree hash is $got" >&2; exit 1; }
 
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 
 RUN apt-get update \
     && apt-get upgrade -y \

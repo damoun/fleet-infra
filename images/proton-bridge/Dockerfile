@@ -21,7 +21,7 @@ RUN (cd utils && bash credits.sh bridge) \
         -ldflags "-X github.com/ProtonMail/proton-bridge/v3/internal/constants.Version=${version} -X 'github.com/ProtonMail/proton-bridge/v3/internal/constants.FullAppName=Proton Mail Bridge'" \
         -o /out/bridge ./cmd/Desktop-Bridge
 
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 
 # pass and gnupg hold the vault key; socat exposes the loopback-only IMAP port.
 RUN apt-get update \
