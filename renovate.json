@@ -374,6 +374,13 @@
       "automerge": true
     },
     {
+      "description": "Unreleased builds that migrate a database without backup.",
+      "matchPackageNames": [
+        "ghcr.io/cmintey/wishlist"
+      ],
+      "automerge": false
+    },
+    {
       "description": "SHA-pinned actions from well-known publishers.",
       "matchManagers": [
         "github-actions"
