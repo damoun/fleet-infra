@@ -89,8 +89,9 @@ spec:
             - name: http
               containerPort: 3280
           readinessProbe:
+            # Not /login, which waits for Pocket ID.
             httpGet:
-              path: /login
+              path: /favicon.ico
               port: http
           securityContext:
             allowPrivilegeEscalation: false
