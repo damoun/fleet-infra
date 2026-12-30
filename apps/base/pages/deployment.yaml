@@ -68,7 +68,7 @@ spec:
               mountPath: /vol
       containers:
         - name: mcp
-          image: &mcp ghcr.io/damoun/notes-mcp:main@sha256:35336ef1c70d89f0fe25b2123a46c8605ee2c9479e9b3c59e8353d9a410c53fc
+          image: &mcp ghcr.io/damoun/notes-mcp:main@sha256:0a67fee20a041727ca82badf27678b7951cab2079eff868a2502905195e4c931
           ports:
             - name: mcp
               containerPort: 8000
