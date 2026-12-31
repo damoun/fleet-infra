@@ -46,7 +46,7 @@ spec:
         # public image. Version and checksum come from
         # https://blob.superlogical.com/api/releases/rex/stable
         - name: init
-          image: &image ghcr.io/damoun/hermes-sandbox:main@sha256:a2c74ebe482a318e2199fcae6bfb69e22b79f2559432a77ce6d0e37866e2f4ee
+          image: &image ghcr.io/damoun/hermes-sandbox:main@sha256:34cc9e56fe6e93e7f023e5d88ffa23973019a75677e5d41e82745917c17f5ed3
           command:
             - /bin/sh
             - -ec
